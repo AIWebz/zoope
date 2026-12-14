@@ -670,14 +670,15 @@
     }).then(function (data) {
       $('sampleMeter').style.width = '0%';
       var lips = watch.stop(), room = ZoopeLiveness.audioCheck(data, SAMPLE_RATE);
-      if (!room.ok || (!lips.ok && !lips.unsure)) {
-        $('scanVoiceStatus').textContent = (room.ok ? lips : room).reason;
-        toast((room.ok ? lips : room).reason, 'error');
+      // the lips clearly not matching the sound is a refusal; exact digital silence alone is only a doubt
+      // (some headsets and noise-gated mics make it too), so then, as when the face wasn't seen, the user confirms
+      if (!lips.ok && !lips.unsure) {
+        $('scanVoiceStatus').textContent = lips.reason;
+        toast(lips.reason, 'error');
         return;
       }
-      if (lips.unsure) {
-        // couldn't compare the lips with the sound: the user confirms it is their own voice
-        return confirmOwn('voice', lips.reason).then(function (yes) {
+      if (lips.unsure || !room.ok) {
+        return confirmOwn('voice', lips.unsure ? lips.reason : 'This recording has stretches of perfect digital silence, as audio played in digitally has (some headsets do this too).').then(function (yes) {
           if (yes) acceptVoice(data, { lipSync: null, attested: true });
           else $('scanVoiceStatus').textContent = 'Recording discarded.';
         });

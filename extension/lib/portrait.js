@@ -280,6 +280,12 @@ export function attach(canvas, face, getLevel, opts = {}) {
       vertexShader: VERT, fragmentShader: FRAG, side: THREE.DoubleSide
     });
     scene.add(new THREE.Mesh(geo, mat));
+    // the photo itself, flat, behind the mesh: where two moving triangles part by a hair (a thin crack),
+    // the same photo shows through instead of a dark line
+    const back = new THREE.Mesh(new THREE.PlaneGeometry(M.W, M.H), mat);
+    back.position.set(M.W / 2, -M.H / 2, -3000);
+    back.renderOrder = -1;
+    scene.add(back);
 
     // inside of the mouth: drawn on a small canvas each frame, shown on a quad over the lips
     const mc = document.createElement('canvas');
