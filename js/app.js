@@ -378,17 +378,25 @@
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       toast('This browser can\'t access a camera.', 'error'); return;
     }
-    navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' }, audio: true }).then(function (s) {
+    // the voice is recorded as it is: Chrome's noise suppression and gain control change how you sound
+    var VIDEO = { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' };
+    var AUDIO = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+    var gum = function (c) { return navigator.mediaDevices.getUserMedia(c); };
+    // camera and mic together; if one of them is missing or blocked, the other still works
+    gum({ video: VIDEO, audio: AUDIO }).catch(function () {
+      return gum({ video: VIDEO }).catch(function () { return gum({ audio: AUDIO }); });
+    }).then(function (s) {
       stream = s;
-      cam.srcObject = s;
-      cam.play();
-      $('camPlaceholder').classList.add('hidden');
-      ['scanFace', 'recordVoice'].forEach(function (id) { $(id).disabled = false; });
-      $('scanVoiceStatus').textContent = 'Ready. Press “Scan my voice” and read the passage.';
+      var hasVideo = s.getVideoTracks().length > 0, hasAudio = s.getAudioTracks().length > 0;
+      if (hasVideo) { cam.srcObject = s; cam.play(); $('camPlaceholder').classList.add('hidden'); }
+      $('scanFace').disabled = !hasVideo;
+      $('recordVoice').disabled = !hasAudio;
+      $('scanVoiceStatus').textContent = hasAudio ? 'Ready. Press “Scan my voice” and read the passage.' : 'No microphone could be opened. Check that zoope may use it, or upload a recording below.';
       setStartCamLabel(true);
-      $('scanStatus').textContent = 'Press the button when you\'re in position.';
+      $('scanStatus').textContent = hasVideo ? 'Press the button when you\'re in position.' : 'No camera could be opened. Check that zoope may use it, or upload photos below.';
+      if (!hasVideo || !hasAudio) toast(hasVideo ? 'The microphone couldn\'t be opened' : 'The camera couldn\'t be opened', 'error');
     }).catch(function (err) {
-      toast('Couldn\'t open the camera or mic: ' + err.message, 'error');
+      toast('Couldn\'t open the camera or mic: ' + err.message + '. You can upload photos and a recording instead.', 'error');
     });
   });
 
@@ -410,18 +418,23 @@
     $('scanFace').disabled = true;
     $('scanStatus').textContent = 'Loading the scanning models…';
     var liveFace = null;
-    Promise.all([ZoopeFaceMesh.load(), ZoopeFaceMesh.loadSegmenter()]).then(function () {
-      // liveness: a real camera, and a living face (it blinks and moves), not a photo or a video of someone
+    Promise.all([ZoopeFaceMesh.load(), ZoopeFaceMesh.loadSegmenter().catch(function () { return null; })]).then(function () {
+      // liveness: a real camera, and a living face (it blinks), not a photo or a video of someone
       var dev = ZoopeLiveness.deviceCheck(stream);
       if (dev) throw { live: dev };
       if (st.key !== 'front') {
         $('scanStatus').textContent = 'Get into position. Capturing after the countdown.';
         return countdown(st.countdown);
       }
-      $('scanStatus').textContent = 'Look at the camera and blink a couple of times. Capturing after the countdown.';
-      return Promise.all([countdown(st.countdown + 1), ZoopeLiveness.watchFace(cam, (st.countdown + 1) * 1000)]).then(function (r) {
-        if (!r[1].ok) throw { live: r[1].reason };
-        liveFace = r[1];
+      $('scanStatus').textContent = 'Look at the camera and blink once or twice. Capturing after the countdown.';
+      var blinked = false;
+      var watching = ZoopeLiveness.watchFace(cam, 3000, 10000, function () { blinked = true; $('scanStatus').textContent = 'Got it. Hold still…'; });
+      return countdown(st.countdown).then(function () {
+        if (!blinked) $('scanStatus').textContent = 'Blink once so zoope can see it\'s really you…';
+        return watching;
+      }).then(function (res) {
+        if (!res.ok) throw { live: res.reason };
+        liveFace = res;
       });
     }).then(function () {
       line.classList.add('on');
@@ -439,7 +452,7 @@
       }
       // a new front scan needs a new open-mouth photo in the same light (step 2)
       state.face = res.face;
-      state.face.live = { blinks: liveFace.blinks, motion: Math.round(liveFace.motion * 1e4) / 1e4, at: Date.now() };
+      state.face.live = { blinks: liveFace.blinks, at: Date.now() };
       save();
       scanStep = stepDone(1) ? 0 : 1;
       refreshAvatarBox();
@@ -447,7 +460,7 @@
         : 'Front captured. Now step 2: open your mouth wide (“ah”) and press Capture mouth open.';
       toast('Face captured');
     }).catch(function (err) {
-      if (err && err.live) { beep(220, 300); $('scanStatus').textContent = err.live; toast('Live face check failed', 'error'); return; }
+      if (err && err.live) { beep(220, 300); $('scanStatus').textContent = err.live; toast(err.live, 'error'); return; }
       if (st.key === 'mouth') { $('scanStatus').textContent = 'The scanning models couldn\'t load. Check your connection and try again.'; return; }
       // the scanning models couldn't load: fall back to an illustrated avatar, and say so
       state.face = ZoopeAvatar.scanFace(cam);
@@ -480,14 +493,22 @@
     var file = input.files && input.files[0];
     input.value = '';
     if (!file || scanning) return;
-    if (!$('attestFace').checked) { $('scanStatus').textContent = 'Tick the box first to confirm the photos are of you, or that you have permission.'; toast('Confirm whose face it is first', 'error'); return; }
-    if (kind === 'mouth' && !(state.face && state.face.portrait)) { $('scanStatus').textContent = 'Upload the mouth-closed photo first (or scan your face).'; return; }
+    if (/hei[cf]/i.test(file.type + ' ' + file.name)) { $('scanStatus').textContent = 'Chrome can\'t read HEIC photos (the iPhone default). Save the photo as a JPG or PNG and upload that.'; toast('HEIC photos can\'t be read: use a JPG or PNG', 'error'); return; }
+    if (kind === 'mouth' && !(state.face && state.face.portrait)) { $('scanStatus').textContent = 'Upload the mouth-closed photo first (or scan your face).'; toast('Add the mouth-closed photo first', 'error'); return; }
+    ($('attestFace').checked ? Promise.resolve(true) : confirmOwn('face')).then(function (yes) {
+      if (!yes) return;
+      $('attestFace').checked = true;
+      readPhoto(file, kind);
+    });
+  }
+  function readPhoto(file, kind) {
+    if (scanning) return;
     scanning = true;
     $('scanStatus').textContent = 'Reading your photo…';
-    Promise.all([ZoopeFaceMesh.load(), ZoopeFaceMesh.loadSegmenter()]).then(function () { return imageCanvas(file); }).then(function (c) {
+    Promise.all([ZoopeFaceMesh.load(), ZoopeFaceMesh.loadSegmenter().catch(function () { return null; })]).then(function () { return imageCanvas(file); }).then(function (c) {
       return kind === 'mouth' ? ZoopeHeadScan.captureMouth(c) : ZoopeHeadScan.captureFront(c);
     }).then(function (res) {
-      if (!res.ok) { $('scanStatus').textContent = photoReason(res.reason); toast('That photo didn\'t work', 'error'); return; }
+      if (!res.ok) { $('scanStatus').textContent = photoReason(res.reason); toast(photoReason(res.reason), 'error'); return; }
       if (kind === 'mouth') {
         state.face.portrait.mouth = res.mouth;
         state.face.attest = { at: Date.now() };
@@ -502,8 +523,9 @@
         toast('Face photo added');
       }
       renderChecklist();
-    }).catch(function () {
-      $('scanStatus').textContent = 'That photo couldn\'t be read, or the face models couldn\'t load. Try a JPG or PNG photo.';
+    }).catch(function (err) {
+      $('scanStatus').textContent = 'That photo couldn\'t be read (' + (err && err.message ? err.message : 'unknown error') + '). Try a JPG or PNG photo.';
+      toast('That photo couldn\'t be read', 'error');
     }).then(function () { scanning = false; });
   }
   $('uploadFront').addEventListener('change', function () { uploadPhoto(this, 'front'); });
@@ -636,10 +658,11 @@
     // liveness: a real microphone, and the lips (seen by the camera) must move with the voice, so a
     // recording or an AI voice played to the microphone isn't taken as yours
     var dev = ZoopeLiveness.deviceCheck(stream);
-    if (dev) { $('scanVoiceStatus').textContent = dev; toast('Live voice check failed', 'error'); return; }
+    if (dev) { $('scanVoiceStatus').textContent = dev; toast(dev, 'error'); return; }
     btn.disabled = true;
-    $('scanVoiceStatus').textContent = 'Recording. Read the passage aloud, facing the camera.';
-    var watch = ZoopeLiveness.watchTalking(cam);
+    var seeing = stream.getVideoTracks().length > 0;
+    $('scanVoiceStatus').textContent = seeing ? 'Recording. Read the passage aloud, facing the camera.' : 'Recording. Read the passage aloud.';
+    var watch = seeing ? ZoopeLiveness.watchTalking(cam) : { level: function () {}, stop: function () { return { ok: false, unsure: true, reason: 'No camera was on while you read.' }; } };
     recordRaw(stream, SAMPLE_SECONDS, function (frac, level) {
       label.textContent = 'Recording… ' + Math.max(0, Math.ceil(SAMPLE_SECONDS * (1 - frac))) + 's';
       $('sampleMeter').style.width = (level * 100) + '%';
@@ -647,10 +670,17 @@
     }).then(function (data) {
       $('sampleMeter').style.width = '0%';
       var lips = watch.stop(), room = ZoopeLiveness.audioCheck(data, SAMPLE_RATE);
-      if (!lips.ok || !room.ok) {
-        $('scanVoiceStatus').textContent = (lips.ok ? room : lips).reason;
-        toast('Live voice check failed', 'error');
+      if (!room.ok || (!lips.ok && !lips.unsure)) {
+        $('scanVoiceStatus').textContent = (room.ok ? lips : room).reason;
+        toast((room.ok ? lips : room).reason, 'error');
         return;
+      }
+      if (lips.unsure) {
+        // couldn't compare the lips with the sound: the user confirms it is their own voice
+        return confirmOwn('voice', lips.reason).then(function (yes) {
+          if (yes) acceptVoice(data, { lipSync: null, attested: true });
+          else $('scanVoiceStatus').textContent = 'Recording discarded.';
+        });
       }
       acceptVoice(data, { lipSync: Math.round(lips.corr * 100) / 100 });
     }).catch(function (err) { watch.stop(); toast(err.message, 'error'); })
@@ -688,15 +718,17 @@
     var file = this.files && this.files[0];
     this.value = '';
     if (!file) return;
-    if (!$('attestVoice').checked) {
-      $('scanVoiceStatus').textContent = 'Tick the box first to confirm it\'s your voice, or that you have the speaker\'s permission.';
-      toast('Confirm whose voice it is first', 'error');
-      return;
-    }
+    (($('attestVoice').checked) ? Promise.resolve(true) : confirmOwn('voice')).then(function (yes) {
+      if (!yes) return;
+      $('attestVoice').checked = true;
+      readRecording(file);
+    });
+  });
+  function readRecording(file) {
     $('scanVoiceStatus').textContent = 'Reading your recording…';
     var AC = window.AudioContext || window.webkitAudioContext, ac = new AC();
     file.arrayBuffer().then(function (buf) { return ac.decodeAudioData(buf); }).then(function (audio) {
-      ac.close();
+      ac.close().catch(function () {});
       var seconds = Math.min(30, audio.duration), n = Math.ceil(seconds * SAMPLE_RATE);
       var off = new OfflineAudioContext(1, n, SAMPLE_RATE), src = off.createBufferSource();
       src.buffer = audio; src.connect(off.destination); src.start(0);
@@ -704,11 +736,21 @@
     }).then(function (out) {
       acceptVoice(new Float32Array(out.getChannelData(0)), { upload: true, file: file.name.slice(0, 80), attested: true });
     }).catch(function () {
-      try { ac.close(); } catch (e) { /* closed */ }
+      ac.close().catch(function () {});
       $('scanVoiceStatus').textContent = 'That file couldn\'t be read as audio. Try an MP3, WAV, M4A or OGG file.';
-      toast('Couldn\'t read that recording', 'error');
+      toast('Couldn\'t read that recording: try an MP3, WAV, M4A or OGG file', 'error');
     });
-  });
+  }
+  // "Is this you?": uploads (and recordings zoope couldn't check) need the user's word that they're theirs
+  function confirmOwn(what, why) {
+    return confirmDialog({
+      title: what === 'voice' ? 'Is this your voice?' : 'Are these photos of you?',
+      body: (why ? esc(why) + ' ' : '') + (what === 'voice'
+        ? 'zoope only makes a voice from your own voice, or from someone who has given you permission.'
+        : 'zoope only makes an avatar of you, or of someone who has given you permission.'),
+      ok: what === 'voice' ? 'Yes, it\'s my voice' : 'Yes, they\'re of me'
+    });
+  }
 
   $('playSample').addEventListener('click', function () {
     if (!voiceSample) return;
@@ -1195,7 +1237,7 @@
     document.querySelector('.ext-steps').classList.add('hidden');
   });
   // which version of zoope this is, so an outdated copy of the site is easy to spot
-  var BUILD = '2026-12-14 · AI v17';
+  var BUILD = '2026-12-14 · AI v18';
   $('buildTag').textContent = BUILD;
   ZoopeBrain.onStatus(function (st) {
     if (st.state === 'ready' && room) ZoopeBrain.warm(aiPersona(room));
@@ -1547,7 +1589,12 @@
         shares: r.engine.sharesToMention().map(function (n) { return n.text; }),
         firstTimeout: ZoopeBrain.status().device === 'webgpu' ? 10000 : 20000,
         control: control
-      }, gopts, { deadline: gopts.deadline || replyDeadline(gopts.task, Date.now()) }), function (sentence) { if (held) early.push(sentence); else deliver(sentence); });
+      }, gopts, { deadline: gopts.deadline || replyDeadline(gopts.task, Date.now()) }), function (sentence) {
+        if (!held) return deliver(sentence);
+        early.push(sentence);
+        // an early answer: its first piece is turned into speech now, so it plays the moment it's confirmed
+        if (early.length === 1) preVoice(sentence);
+      });
     });
     if (!spec) return gen.then(wrapUp);
     spec.task = gopts.task;
@@ -1579,6 +1626,12 @@
     if (r.session) r.session.cutVoice();
     r.level = 0;
     sys(r.engine.preferred + ' stopped talking so ' + speaker + ' could speak.');
+  }
+  // Makes the speech for a piece of text ahead of time (it is then played at once when said).
+  function preVoice(text) {
+    var neuralOn = (state.voiceMode || 'neural') === 'neural';
+    if (neuralOn && neuralState === 'ready') neural().then(function (m) { if (m.prewarm) m.prewarm([text]); }).catch(function () {});
+    else if (neuralOn && liteReady()) lite().then(function (m) { if (m.prewarm) m.prewarm(text, state.liteVoice); }).catch(function () {});
   }
   // Stops a reply, also before the AI has started on it (while a picture is being fetched).
   function stopReply(control) { control.dead = true; if (control.cancel) control.cancel(); }

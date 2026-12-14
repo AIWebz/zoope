@@ -169,6 +169,12 @@ export async function render(text, v) {
  * Speaks text in the light voice. onLevel(shape) drives the mouth;
  * out: { context, destination, onEnvelope } sends it into a meeting instead.
  */
+// speech made ahead of time (an early answer, before it is confirmed): text → promise of { samples, rate }
+const made = new Map();
+export function prewarm(text, v) {
+  if (!made.has(text)) { made.set(text, render(text, v)); if (made.size > 20) made.delete(made.keys().next().value); }
+  return made.get(text);
+}
 // what is playing now, so stop() can cut it off (someone talked over zoope)
 let current = null;
 export function stop() { if (current) { try { current.stop(); } catch (e) { /* ended */ } current = null; } }
@@ -176,8 +182,10 @@ export async function speak(text, v, onLevel, out) {
   const AC = window.AudioContext || window.webkitAudioContext;
   const ac = out ? out.context : new AC();
   await ac.resume();
-  // the whole reply in one pass, so it flows without gaps between sentences
-  const { samples, rate } = await render(text, v);
+  // the whole reply in one pass, so it flows without gaps between sentences (made ahead of time when it could be)
+  const pre = made.get(text);
+  const { samples, rate } = pre ? await pre : await render(text, v);
+  made.delete(text);
   const buf = ac.createBuffer(1, samples.length, rate);
   buf.getChannelData(0).set(samples);
   const last = ac.createBufferSource();

@@ -146,10 +146,10 @@
     });
     lines.forEach((r, el) => {
       const gone = !el.isConnected, quiet = now - r.changed;
-      // a question mark ends a line almost at once; other punctuation quickly; no punctuation after a pause
-      const wait = /\?$/.test(r.text) ? 120 : /[.!]$/.test(r.text) ? 220 : 520;
+      // a question mark ends a line at once; other punctuation quickly; no punctuation after a short pause
+      const wait = /\?$/.test(r.text) ? 70 : /[.!]$/.test(r.text) ? 160 : 420;
       if (gone || quiet > wait) flush(r);
-      else if (quiet > 160) preview(r);
+      else if (quiet > 120) preview(r);
       if (gone) lines.delete(el);
     });
   }
@@ -301,7 +301,7 @@
         if (captionTries === 12 && captionsState !== 'on') send({ type: 'log', text: 'captions: could not turn them on; turn on captions in the meeting so zoope can follow it' });
       }
       if (!captionTimer) {
-        captionTimer = setInterval(() => { try { readCaptions(); readChat(); } catch (e) { /* page changing */ } }, 100);
+        captionTimer = setInterval(() => { try { readCaptions(); readChat(); } catch (e) { /* page changing */ } }, 60);
         setInterval(() => { try { reportTiles(); } catch (e) { /* page changing */ } }, 2000);
       }
       // open the chat panel once, so its messages are on the page to be read

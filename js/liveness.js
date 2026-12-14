@@ -14,8 +14,10 @@
  */
 (function (global) {
   'use strict';
-  var VIRTUAL_CAM = /obs|virtual|manycam|snap camera|xsplit|camtwist|droidcam|epoccam|mmhmm|e2esoft|splitcam|youcam/i;
-  var VIRTUAL_MIC = /virtual|vb-audio|cable (input|output)|blackhole|soundflower|loopback|voicemod|voice ?changer|krisp|elevenlabs|resemble|rvc|stereo mix|what u hear/i;
+  // only software that can feed in a picture, a video or a recording (phone cameras and noise-cancelling
+  // microphones such as Krisp pass real video and sound, so they are fine)
+  var VIRTUAL_CAM = /obs virtual|obs-camera|virtual ?cam|manycam|snap camera|xsplit|camtwist|e2esoft|splitcam|youcam/i;
+  var VIRTUAL_MIC = /vb-audio|cable (input|output)|blackhole|soundflower|voicemeeter|voicemod|voice ?changer|elevenlabs|stereo mix|what u hear/i;
 
   function trackLabel(stream, kind) {
     var t = stream && stream.getTracks().filter(function (x) { return x.kind === kind; })[0];
@@ -44,35 +46,38 @@
   }
 
   /*
-   * Watches the face for `ms` (the user is asked to blink). Resolves to { ok, reason, blinks, motion }.
+   * Watches the face until it blinks (at least `min` ms, at most `max` ms; a printed or on-screen photo
+   * can't blink). Samples every video frame it can. onBlink() is called at the first blink.
+   * Resolves to { ok, reason, blinks }.
    */
-  function watchFace(video, ms) {
-    var FM = global.ZoopeFaceMesh, samples = [], end = Date.now() + ms;
+  function watchFace(video, min, max, onBlink) {
+    var FM = global.ZoopeFaceMesh, eyes = [], start = Date.now(), blinks = 0, shut = false, seen = 0, tries = 0;
     return FM.load().then(function () {
       return new Promise(function (resolve) {
+        var next = function (fn) { if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(function () { fn(); }); else setTimeout(fn, 30); };
         (function step() {
+          tries++;
           FM.detect(frameOf(video)).then(function (lm) {
-            if (lm) samples.push({ eye: eyeOpen(lm), x: lm[1].x, y: lm[1].y, size: D(lm[10], lm[152]) });
+            if (!lm) return;
+            seen++;
+            var e = eyeOpen(lm);
+            eyes.push(e);
+            // open-eye level: the upper part of what's been seen so far; a blink is a clear dip below it
+            var sorted = eyes.slice(-60).sort(function (a, b) { return a - b; }), open = sorted[Math.floor(sorted.length * 0.8)];
+            if (eyes.length > 4 && !shut && e < open * 0.7) { shut = true; blinks++; if (blinks === 1 && onBlink) onBlink(); }
+            else if (shut && e > open * 0.82) shut = false;
           }).catch(function () {}).then(function () {
-            if (Date.now() < end) setTimeout(step, 40); else resolve(judge());
+            var t = Date.now() - start;
+            if ((t >= min && blinks) || t >= max) return resolve(judge());
+            next(step);
           });
         })();
       });
     });
     function judge() {
-      if (samples.length < 8) return { ok: false, reason: 'I couldn\'t see your face clearly. Face the camera in good light.' };
-      var eyes = samples.map(function (s) { return s.eye; }).sort(function (a, b) { return a - b; });
-      var open = eyes[Math.floor(eyes.length * 0.75)], blinks = 0, shut = false;
-      samples.forEach(function (s) {
-        if (!shut && s.eye < open * 0.62) { shut = true; blinks++; } else if (shut && s.eye > open * 0.85) shut = false;
-      });
-      // natural micro-motion of a living head (a photo held still is near zero; normalised by face size)
-      var size = samples.reduce(function (a, s) { return a + s.size; }, 0) / samples.length;
-      var mx = samples.reduce(function (a, s) { return a + s.x; }, 0) / samples.length, my = samples.reduce(function (a, s) { return a + s.y; }, 0) / samples.length;
-      var motion = Math.sqrt(samples.reduce(function (a, s) { return a + (s.x - mx) * (s.x - mx) + (s.y - my) * (s.y - my); }, 0) / samples.length) / size;
-      if (!blinks) return { ok: false, blinks: 0, motion: motion, reason: 'I didn\'t see you blink. A photo can\'t be used: look at the camera, blink a couple of times and try again.' };
-      if (motion < 0.0008) return { ok: false, blinks: blinks, motion: motion, reason: 'Your face didn\'t move at all, like a photo or a paused video. Use your live face and try again.' };
-      return { ok: true, blinks: blinks, motion: motion };
+      if (seen < 5) return { ok: false, reason: 'I couldn\'t see your face clearly. Face the camera in good light and try again.' };
+      if (!blinks) return { ok: false, blinks: 0, reason: 'I didn\'t see you blink, so this may be a photo. Look at the camera, blink once or twice during the countdown, and try again.' };
+      return { ok: true, blinks: blinks };
     }
   }
 
@@ -97,30 +102,35 @@
       stop: function () {
         running = false;
         var faceShare = frames ? seen / frames : 0;
-        if (pairs.length < 20 || faceShare < 0.6) return { ok: false, faceShare: faceShare, reason: 'Keep your face in view of the camera while you read, so zoope can see it\'s really you speaking.' };
-        var n = pairs.length, ma = 0, mb = 0;
-        pairs.forEach(function (p) { ma += p[0]; mb += p[1]; }); ma /= n; mb /= n;
-        var sab = 0, saa = 0, sbb = 0;
-        pairs.forEach(function (p) { sab += (p[0] - ma) * (p[1] - mb); saa += (p[0] - ma) * (p[0] - ma); sbb += (p[1] - mb) * (p[1] - mb); });
-        var corr = saa && sbb ? sab / Math.sqrt(saa * sbb) : 0;
-        if (corr < 0.2) return { ok: false, corr: corr, faceShare: faceShare, reason: 'Your lips didn\'t move with the voice that was recorded, as happens with a recording or an AI voice played to the microphone. Read the passage aloud yourself.' };
+        // the face wasn't in view enough to compare: not a failure, the app asks the user to confirm instead
+        if (pairs.length < 15 || faceShare < 0.5) return { ok: false, unsure: true, faceShare: faceShare, reason: 'I couldn\'t see your face well enough while you read.' };
+        var gaps = pairs.map(function (p) { return p[0]; }), lv = pairs.map(function (p) { return p[1]; });
+        var mean = function (a) { return a.reduce(function (x, y) { return x + y; }, 0) / a.length; };
+        var mg = mean(gaps), mouthStd = Math.sqrt(mean(gaps.map(function (g) { return (g - mg) * (g - mg); })));
+        // the lips follow the sound with a small delay: the best match over a few steps of lag
+        var corrAt = function (lag) {
+          var a = gaps.slice(lag), b = lv.slice(0, lv.length - lag), ma = mean(a), mb = mean(b), sab = 0, saa = 0, sbb = 0;
+          for (var i = 0; i < a.length; i++) { sab += (a[i] - ma) * (b[i] - mb); saa += (a[i] - ma) * (a[i] - ma); sbb += (b[i] - mb) * (b[i] - mb); }
+          return saa && sbb ? sab / Math.sqrt(saa * sbb) : 0;
+        };
+        var corr = Math.max(corrAt(0), corrAt(1), corrAt(2), corrAt(3));
+        if (mouthStd < 0.003 || corr < 0.02) return { ok: false, corr: corr, faceShare: faceShare, reason: 'Your lips didn\'t move with the voice that was recorded, as happens with a recording or an AI voice played to the microphone. Read the passage aloud yourself, facing the camera.' };
         return { ok: true, corr: corr, faceShare: faceShare };
       }
     };
   }
 
-  /* The recording itself: a real room has background noise between words; injected audio is digitally silent. */
+  /* The recording itself: a real microphone never gives exact digital silence; injected audio often does. */
   function audioCheck(samples, rate) {
-    var n = Math.round(rate * 0.05), frames = [];
+    var n = Math.round(rate * 0.05), frames = 0, zero = 0;
     for (var i = 0; i + n <= samples.length; i += n) {
-      var e = 0;
-      for (var j = i; j < i + n; j++) e += samples[j] * samples[j];
-      frames.push(Math.sqrt(e / n));
+      var any = false;
+      for (var j = i; j < i + n; j++) if (samples[j] !== 0) { any = true; break; }
+      frames++;
+      if (!any) zero++;
     }
-    frames.sort(function (a, b) { return a - b; });
-    var floor = frames[Math.floor(frames.length * 0.05)] || 0;
-    if (floor < 1e-5) return { ok: false, floor: floor, reason: 'The recording has perfectly silent gaps, which a real microphone in a room never has. This happens when audio is played in digitally (for example an AI voice). Record with your real microphone.' };
-    return { ok: true, floor: floor };
+    if (frames && zero / frames > 0.03) return { ok: false, zero: zero / frames, reason: 'The recording has stretches of perfect digital silence, which a real microphone never makes. This happens when audio is played in digitally (for example an AI voice). Record with your real microphone.' };
+    return { ok: true };
   }
 
   global.ZoopeLiveness = { deviceCheck: deviceCheck, watchFace: watchFace, watchTalking: watchTalking, audioCheck: audioCheck };

@@ -151,20 +151,28 @@ export async function restore(onProgress) {
  */
 // Short replies made ahead of time (when the voice is ready), so "Yes?" and friends play instantly.
 const phraseCache = new Map();
+// Each entry is the finished audio, or the promise of it while it is being made (speak() waits for that
+// rather than making the same sentence twice).
 export async function prewarm(phrases) {
   if (!ready()) return;
   for (const p of phrases) {
     if (phraseCache.has(p)) continue;
-    const parts = [];
-    for await (const f of engine.speak(p, new Float32Array(1), { temperature: TEMP })) parts.push(f);
-    const n = parts.reduce((a, f) => a + f.length, 0), all = new Float32Array(n);
-    let o = 0; for (const f of parts) { all.set(f, o); o += f.length; }
-    phraseCache.set(p, all);
+    const job = (async () => {
+      const parts = [], mine = epoch;
+      for await (const f of engine.speak(p, new Float32Array(1), { temperature: TEMP })) parts.push(f);
+      if (mine !== epoch) throw new Error('cut off'); // stop() cut it short: don't keep half a sentence
+      const n = parts.reduce((a, f) => a + f.length, 0), all = new Float32Array(n);
+      let o = 0; for (const f of parts) { all.set(f, o); o += f.length; }
+      return all;
+    })();
+    phraseCache.set(p, job);
+    if (phraseCache.size > 40) phraseCache.delete(phraseCache.keys().next().value);
+    try { phraseCache.set(p, await job); } catch (e) { phraseCache.delete(p); }
   }
 }
 // a little variation in delivery sounds human; too much wanders off the voice
 const TEMP = 0.5;
-let leadSeconds = 0.25;
+let leadSeconds = 0.18;
 
 /*
  * Mouth timing like a real speaker: lips start moving ~50 ms before the sound,
@@ -235,8 +243,10 @@ export async function speak(text, onLevel, out) {
     }
     lastEnd = cursor;
   };
-  const cached = phraseCache.get(text);
-  if (cached) play([cached]);
+  let cached = phraseCache.get(text);
+  if (cached && cached.then) cached = await cached.catch(() => null);
+  if (my !== epoch) { /* cut off while its speech was being made: nothing to say */ }
+  else if (cached && cached.length) play([cached]);
   else {
     // start after a short buffer; the buffer adapts to how fast this computer makes speech,
     // so playback is continuous instead of stuttering
@@ -255,7 +265,7 @@ export async function speak(text, onLevel, out) {
     }
     if (pending.length && my === epoch) play(pending);
     // learn: more buffer after a stutter, less when it was smooth
-    leadSeconds = underruns ? Math.min(1.5, leadSeconds * 1.6) : Math.max(0.15, leadSeconds * 0.9);
+    leadSeconds = underruns ? Math.min(1.5, leadSeconds * 1.6) : Math.max(0.1, leadSeconds * 0.9);
   }
   // wait for the last piece of audio to finish (an audio event, which background tabs don't delay)
   if (my === epoch && lastSrc && lastEnd > ac.currentTime) await new Promise((resolve) => { lastSrc.onended = resolve; });

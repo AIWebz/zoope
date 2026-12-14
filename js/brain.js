@@ -123,12 +123,12 @@
     return -1;
   }
   // the end of a first clause worth speaking on its own ("The redesign is about 80% done,"): at least
-  // four words, then a comma, semicolon or colon and more words already coming
+  // three words, then a comma, semicolon or colon and more words already coming
   function clauseEnd(b) {
     var re = /[,;:](?=\s+\S)/g, m;
     while ((m = re.exec(b))) {
       var before = b.slice(0, m.index).trim().split(/\s+/);
-      if (before.length >= 4 && !/\[ASK/i.test(b.slice(0, m.index))) return m.index;
+      if (before.length >= 3 && !/\[ASK/i.test(b.slice(0, m.index))) return m.index;
     }
     return -1;
   }

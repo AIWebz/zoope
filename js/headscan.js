@@ -212,7 +212,7 @@
       var faceH = Math.abs(p[152][1] - p[10][1]), gap = p[14][1] - p[13][1];
       var mid = (p[234][0] + p[454][0]) / 2, half = (p[454][0] - p[234][0]) / 2;
       if (Math.abs((p[1][0] - mid) / half) > 0.25) return { ok: false, reason: 'Look straight at the camera.' };
-      if (gap < faceH * 0.11) return { ok: false, reason: 'Open your mouth wider, as if saying "ah" at the doctor\'s, so your teeth show. Hold it until the beep.' };
+      if (gap < faceH * 0.085) return { ok: false, reason: 'Open your mouth wider, as if saying "ah" at the doctor\'s, so your teeth show. Hold it until the beep.' };
       var F = function (i) { return [p[i][0] / crop.k + crop.sx, p[i][1] / crop.k + crop.sy]; };
       var x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
       INNER_LIP.forEach(function (i) { var q = F(i); x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]); });
