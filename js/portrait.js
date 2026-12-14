@@ -309,7 +309,11 @@ export function attach(canvas, face, getLevel, opts = {}) {
       let vw = vh * aspect;
       if (vw > M.W) { vw = M.W; vh = vw / aspect; }
       const cy = opts.frame === 'head' ? (M.top + M.chin) / 2 + (M.chin - M.top) * 0.08 : M.H / 2;
-      const x0 = clamp(M.faceCx - vw / 2, 0, Math.max(0, M.W - vw)), y0 = clamp(cy - vh / 2, 0, Math.max(0, M.H - vh));
+      // bust: when the photo is taller than the view (a square or portrait photo in a wide video), keep
+      // the whole head in view, with a little room above the hair, rather than cropping the middle
+      const y0 = opts.frame === 'head' ? clamp(cy - vh / 2, 0, Math.max(0, M.H - vh))
+        : clamp(M.top - (M.chin - M.top) * 0.3, 0, Math.max(0, M.H - vh));
+      const x0 = clamp(M.faceCx - vw / 2, 0, Math.max(0, M.W - vw));
       camera.left = x0; camera.right = x0 + vw; camera.top = -y0; camera.bottom = -(y0 + vh);
       camera.updateProjectionMatrix();
     };

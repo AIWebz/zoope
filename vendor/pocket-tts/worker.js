@@ -13,7 +13,9 @@ import { Pipeline } from "./pipeline.js";
 let pipeline = null;
 /** The last clone, kept here so a page can refer to it without shipping it back. */
 let cloned = null;
-let cancelled = false;
+// zoope: "cancel" stops the takes running now, and only those (a single flag that each new request reset
+// let a cut-off take keep generating in the background, slowing the next one)
+let generation = 0;
 const post = (message, transfer = []) => self.postMessage(message, transfer);
 const ready = () => {
     if (!pipeline)
@@ -51,8 +53,9 @@ async function speak(request) {
         onProgress: (stage, progress) => post({ id, kind: "progress", stage, progress }),
         onDebug: (payload) => post({ id, kind: "debug", debug: payload }),
     });
+    const mine = generation;
     for await (const frame of frames) {
-        if (cancelled)
+        if (mine !== generation)
             break;
         const copy = frame.slice();
         post({ id, kind: "frame", frame: copy }, [copy.buffer]);
@@ -88,11 +91,10 @@ async function prepare(request) {
 self.onmessage = async (event) => {
     const request = event.data;
     if (request.kind === "cancel") {
-        cancelled = true;
+        generation++;
         return;
     }
     try {
-        cancelled = false;
         if (request.kind === "load")
             await load(request.id, request.options);
         else if (request.kind === "speak")

@@ -74,16 +74,40 @@
           const m = await import(chrome.runtime.getURL('lib/portrait.js'));
           if (m.supported()) {
             await new Promise((resolve, reject) => {
-              m.attach(c, { portrait: s.portrait }, mouthLevel, { direct: true, size: [1280, 720], frame: 'bust', onReady: resolve, onError: reject });
+              m.attach(c, { portrait: s.portrait }, mouthLevel, { direct: true, preserve: true, size: [1280, 720], frame: 'bust', onReady: resolve, onError: reject });
             });
             rendered = true;
           }
         } catch (err) { send({ type: 'log', text: 'avatar: ' + err.message }); }
       }
       if (!rendered) placeholder(c, s ? s.name : 'zoope');
-      return { id: c.id, label: (s && s.name) || 'zoope' };
+      return { id: labelled(c).id, label: (s && s.name) || 'zoope' };
     })();
     return canvasP;
+  }
+  // Disclosure, always: the camera people see is the avatar with a small "AI avatar" label in the corner.
+  function labelled(src) {
+    const out = document.createElement('canvas');
+    out.id = src.id + '-out';
+    out.width = src.width; out.height = src.height;
+    out.setAttribute('aria-hidden', 'true');
+    out.style.cssText = src.style.cssText;
+    (document.body || document.documentElement).appendChild(out);
+    const ctx = out.getContext('2d');
+    const draw = () => {
+      ctx.drawImage(src, 0, 0);
+      const text = 'AI avatar \u00b7 zoope', pad = 14;
+      ctx.font = '600 22px Arial, sans-serif';
+      const w = ctx.measureText(text).width + pad * 2;
+      ctx.fillStyle = 'rgba(9,9,11,.55)';
+      ctx.beginPath(); ctx.roundRect(24, out.height - 24 - 40, w, 40, 20); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.textBaseline = 'middle';
+      ctx.fillText(text, 24 + pad, out.height - 24 - 20);
+    };
+    // a timer, not animation frames: this tab may be in the background, and the stream must keep flowing
+    setInterval(draw, 1000 / 30);
+    draw();
+    return out;
   }
   // no scanned face: the user's initial, still producing frames so the stream stays alive
   function placeholder(c, name) {
@@ -114,6 +138,10 @@
       if (it.text !== r.text) {
         r.text = it.text; r.speaker = it.speaker || r.speaker; r.changed = now;
         if (!/^you\b/i.test(r.speaker)) heardAt = now; // someone else is talking: the avatar listens
+        // someone is talking right now: zoope stops if it is speaking (words added since the line was last
+        // sent, so caption corrections don't count), sent at most 4 times a second
+        const grew = wc(r.text) - wc(r.said);
+        if (grew >= 2 && now - (r.talkAt || 0) > 250 && !isSelf(r)) { r.talkAt = now; send({ type: 'talking', speaker: r.speaker || 'Someone', words: grew }); }
       }
     });
     lines.forEach((r, el) => {
@@ -125,6 +153,7 @@
       if (gone) lines.delete(el);
     });
   }
+  const wc = (t) => (String(t).match(/[A-Za-z0-9']+/g) || []).length;
   // the words of a caption line not sent yet (captions grow as people keep talking, and get corrected)
   function freshOf(r) {
     if (r.text.length <= r.said.length && r.text.startsWith(r.said)) return '';
@@ -157,6 +186,48 @@
     r.said = r.text; r.partial = '';
     if (!fresh) return;
     send({ type: 'caption', speaker: r.speaker || 'Someone', text: fresh, self: isSelf(r) });
+  }
+
+  // ---- other people's cameras and shared screens. zoope only ever looks at one when that person has said
+  // yes (asked in the chat by the zoope tab); then it takes a single still picture when a reply needs it.
+  // Nothing is recorded or kept: the picture goes to the AI on this computer and is dropped.
+  function tiles() {
+    const out = [];
+    document.querySelectorAll('video').forEach((v) => {
+      if (!v.videoWidth || v.readyState < 2) return;
+      const box = v.getBoundingClientRect();
+      if (box.width < 80 || box.height < 60) return;
+      // the tile's label: the nearest surrounding text (the person's name, "is presenting", …)
+      let el = v, label = '';
+      for (let i = 0; i < 7 && el && !label; i++) {
+        el = el.parentElement;
+        if (!el) break;
+        const lines = String(el.innerText || '').split('\n').map((x) => x.trim()).filter((x) => x && x.length < 60);
+        if (lines.length) label = lines.slice(0, 3).join(' · ');
+      }
+      if (/^you\b|\(you\)/i.test(label) || selfNames.some((n) => n && label.toLowerCase().indexOf(n) >= 0)) return; // zoope's own tile
+      const screen = /present|screen|sharing|presentation/i.test(label) || v.videoWidth / v.videoHeight > 1.95 || v.videoHeight >= 1000;
+      out.push({ v, label, kind: screen ? 'screen' : 'camera' });
+    });
+    return out;
+  }
+  let tileSig = '';
+  function reportTiles() {
+    const list = tiles().map((t) => ({ label: t.label, kind: t.kind }));
+    const sig = JSON.stringify(list);
+    if (sig !== tileSig) { tileSig = sig; send({ type: 'videos', list }); }
+  }
+  function look(msg) {
+    const who = String(msg.who || '').toLowerCase(), first = who.split(' ')[0];
+    if (!first) return;
+    const t = tiles().filter((x) => x.kind === msg.kind && x.label.toLowerCase().indexOf(first) >= 0)[0];
+    if (!t) return; // another frame may have it; the zoope tab gives up after a moment
+    const k = Math.min(1, 768 / t.v.videoWidth), c = document.createElement('canvas');
+    c.width = Math.round(t.v.videoWidth * k); c.height = Math.round(t.v.videoHeight * k);
+    try {
+      c.getContext('2d').drawImage(t.v, 0, 0, c.width, c.height);
+      send({ type: 'frame', id: msg.id, ok: true, image: c.toDataURL('image/jpeg', 0.75), label: t.label });
+    } catch (e) { send({ type: 'frame', id: msg.id, ok: false }); }
   }
 
   // ---- chat messages from people in the meeting: forwarded to zoope's AI like spoken lines
@@ -229,7 +300,10 @@
         captionsState = P.captionsOn();
         if (captionTries === 12 && captionsState !== 'on') send({ type: 'log', text: 'captions: could not turn them on; turn on captions in the meeting so zoope can follow it' });
       }
-      if (!captionTimer) captionTimer = setInterval(() => { try { readCaptions(); readChat(); } catch (e) { /* page changing */ } }, 100);
+      if (!captionTimer) {
+        captionTimer = setInterval(() => { try { readCaptions(); readChat(); } catch (e) { /* page changing */ } }, 100);
+        setInterval(() => { try { reportTiles(); } catch (e) { /* page changing */ } }, 2000);
+      }
       // open the chat panel once, so its messages are on the page to be read
       if (!chatOpened && Date.now() - joinedAt > 4000) { chatOpened = true; if (!P.chat.input()) U.click(U.find(P.chat.open)); }
       return;
@@ -261,6 +335,7 @@
       if (msg.type === 'signal') toPage('signal', msg.data);
       else if (msg.type === 'mouth') envelopes.push(msg.env);
       else if (msg.type === 'mouthCut') envelopes = []; // talked over: the mouth stops with the voice
+      else if (msg.type === 'look') look(msg);
       else if (msg.type === 'face') face = Object.assign(face, msg.face || {});
       else if (msg.type === 'chat' && top) chat(msg.text).then((ok) => send({ type: 'chatSent', ok, text: msg.text }));
       else if (msg.type === 'leave' && top) leave();

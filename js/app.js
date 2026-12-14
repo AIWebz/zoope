@@ -461,6 +461,54 @@
     });
   });
 
+  // Option 2: upload photos instead of the camera scan. Same checks as the scan (a clear, front-facing
+  // face; the mouth open wide for the second photo), but no liveness: you confirm whose face it is.
+  function imageCanvas(file) {
+    return createImageBitmap(file).then(function (bmp) {
+      var k = Math.min(1, 1280 / Math.max(bmp.width, bmp.height)), c = document.createElement('canvas');
+      c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+      c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+      return c;
+    });
+  }
+  function photoReason(reason) {
+    return 'In that photo: ' + String(reason).replace(/^No face found\..*/, 'no face was found. Use a clear photo of your face, looking straight ahead, in good light.')
+      .replace(/Look straight at the camera( for the front scan)?\./, 'the face should look straight at the camera.')
+      .replace(/Hold it until the beep\./, '');
+  }
+  function uploadPhoto(input, kind) {
+    var file = input.files && input.files[0];
+    input.value = '';
+    if (!file || scanning) return;
+    if (!$('attestFace').checked) { $('scanStatus').textContent = 'Tick the box first to confirm the photos are of you, or that you have permission.'; toast('Confirm whose face it is first', 'error'); return; }
+    if (kind === 'mouth' && !(state.face && state.face.portrait)) { $('scanStatus').textContent = 'Upload the mouth-closed photo first (or scan your face).'; return; }
+    scanning = true;
+    $('scanStatus').textContent = 'Reading your photo…';
+    Promise.all([ZoopeFaceMesh.load(), ZoopeFaceMesh.loadSegmenter()]).then(function () { return imageCanvas(file); }).then(function (c) {
+      return kind === 'mouth' ? ZoopeHeadScan.captureMouth(c) : ZoopeHeadScan.captureFront(c);
+    }).then(function (res) {
+      if (!res.ok) { $('scanStatus').textContent = photoReason(res.reason); toast('That photo didn\'t work', 'error'); return; }
+      if (kind === 'mouth') {
+        state.face.portrait.mouth = res.mouth;
+        state.face.attest = { at: Date.now() };
+        save(); scanStep = 1; refreshAvatarBox();
+        $('scanStatus').textContent = 'Mouth-open photo added. Your avatar now talks with your own teeth and tongue.';
+        toast('Mouth photo added');
+      } else {
+        state.face = res.face;
+        state.face.source = 'upload'; state.face.attest = { at: Date.now() };
+        save(); scanStep = 1; refreshAvatarBox();
+        $('scanStatus').textContent = 'Photo added. Now add the mouth-open photo (upload it, or capture it with the camera).';
+        toast('Face photo added');
+      }
+      renderChecklist();
+    }).catch(function () {
+      $('scanStatus').textContent = 'That photo couldn\'t be read, or the face models couldn\'t load. Try a JPG or PNG photo.';
+    }).then(function () { scanning = false; });
+  }
+  $('uploadFront').addEventListener('change', function () { uploadPhoto(this, 'front'); });
+  $('uploadMouth').addEventListener('change', function () { uploadPhoto(this, 'mouth'); });
+
   /* ------------------------------ voice ------------------------------ */
   var SAMPLE_SECONDS = 15, SAMPLE_RATE = 24000;
   var voiceSample = loadSample(), neuralModule = null, neuralState = 'none'; // none | loading | ready | error
@@ -604,24 +652,62 @@
         toast('Live voice check failed', 'error');
         return;
       }
-      $('scanVoiceStatus').textContent = 'Analysing your voice…';
-      var profile = ZoopeVoice.analyzeSamples(data, SAMPLE_RATE);
-      if (!profile.ok) { $('scanVoiceStatus').textContent = profile.reason; toast('Voice scan failed. Try again.', 'error'); return; }
-      voiceSample = { rate: SAMPLE_RATE, data: data };
-      state.voice = profile;
-      state.voice.live = { lipSync: Math.round(lips.corr * 100) / 100, at: Date.now() };
-      state.neuralReady = false;
-      state.liteVoice = null;
-      neuralState = 'none';
-      if (!saveSample()) toast('Browser storage is full, so the recording lasts only until you close this tab.', 'error');
-      save();
-      renderProfile();
-      $('scanVoiceStatus').textContent = 'Voice scanned: ' + profile.voicedSeconds + ' seconds of clear speech measured.';
-      renderVoice(IS_PHONE ? PHONE_VOICE_MSG : 'Next, make your voice from this recording.');
-      neural().then(function (m) { m.forget(); }).catch(function () {});
-      toast('Voice scanned');
+      acceptVoice(data, { lipSync: Math.round(lips.corr * 100) / 100 });
     }).catch(function (err) { watch.stop(); toast(err.message, 'error'); })
       .then(function () { btn.disabled = !stream; label.textContent = voiceSample ? 'Scan again (15s)' : 'Scan my voice (15s)'; });
+  });
+
+  // The voice (recorded here or uploaded): measured, kept, and ready to be made into your voice.
+  function acceptVoice(data, source) {
+    $('scanVoiceStatus').textContent = 'Analysing your voice…';
+    var profile = ZoopeVoice.analyzeSamples(data, SAMPLE_RATE);
+    if (!profile.ok) {
+      $('scanVoiceStatus').textContent = source.upload ? 'Not enough clear speech in that recording: use one with at least 3 seconds of you talking, without music.' : profile.reason;
+      toast('Voice scan failed. Try again.', 'error');
+      return false;
+    }
+    voiceSample = { rate: SAMPLE_RATE, data: data };
+    state.voice = profile;
+    state.voice.live = Object.assign({ at: Date.now() }, source);
+    state.neuralReady = false;
+    state.liteVoice = null;
+    neuralState = 'none';
+    if (!saveSample()) toast('Browser storage is full, so the recording lasts only until you close this tab.', 'error');
+    save();
+    renderProfile();
+    $('scanVoiceStatus').textContent = (source.upload ? 'Recording read: ' : 'Voice scanned: ') + profile.voicedSeconds + ' seconds of clear speech measured.';
+    renderVoice(IS_PHONE ? PHONE_VOICE_MSG : 'Next, make your voice from this recording.');
+    neural().then(function (m) { m.forget(); }).catch(function () {});
+    toast(source.upload ? 'Recording added' : 'Voice scanned');
+    renderChecklist();
+    return true;
+  }
+
+  // Option 2: upload a recording (any phrase or sentences). It becomes 24 kHz mono, at most 30 seconds.
+  $('uploadVoice').addEventListener('change', function () {
+    var file = this.files && this.files[0];
+    this.value = '';
+    if (!file) return;
+    if (!$('attestVoice').checked) {
+      $('scanVoiceStatus').textContent = 'Tick the box first to confirm it\'s your voice, or that you have the speaker\'s permission.';
+      toast('Confirm whose voice it is first', 'error');
+      return;
+    }
+    $('scanVoiceStatus').textContent = 'Reading your recording…';
+    var AC = window.AudioContext || window.webkitAudioContext, ac = new AC();
+    file.arrayBuffer().then(function (buf) { return ac.decodeAudioData(buf); }).then(function (audio) {
+      ac.close();
+      var seconds = Math.min(30, audio.duration), n = Math.ceil(seconds * SAMPLE_RATE);
+      var off = new OfflineAudioContext(1, n, SAMPLE_RATE), src = off.createBufferSource();
+      src.buffer = audio; src.connect(off.destination); src.start(0);
+      return off.startRendering();
+    }).then(function (out) {
+      acceptVoice(new Float32Array(out.getChannelData(0)), { upload: true, file: file.name.slice(0, 80), attested: true });
+    }).catch(function () {
+      try { ac.close(); } catch (e) { /* closed */ }
+      $('scanVoiceStatus').textContent = 'That file couldn\'t be read as audio. Try an MP3, WAV, M4A or OGG file.';
+      toast('Couldn\'t read that recording', 'error');
+    });
   });
 
   $('playSample').addEventListener('click', function () {
@@ -913,6 +999,12 @@
     opts = opts || {};
     ZoopeBrain.load();
     if (window.Notification && Notification.permission === 'default' && !m.demo) { try { Notification.requestPermission(); } catch (e) { /* ignore */ } }
+    // already in this meeting (zoope may have joined it on time by itself): show that call, don't join twice
+    if (room && room.meeting && room.meeting.id === m.id && !m.demo) {
+      navigate(room.page);
+      if (room.session) room.session.focus();
+      return;
+    }
     if (room) leaveRoom(false);
     m.joined = true; save();
     // a real meeting: the extension opens it in the platform's web app
@@ -1031,6 +1123,8 @@
         if (room !== r) { sess.leave(); sess.end(); return; }
         r.session = sess;
         ZoopeBrain.warm(aiPersona(r)); // the AI is ready to answer before anyone speaks
+        // and the voice: its first sentence of the call would otherwise wait for the model to start up
+        if (neuralState === 'ready') neural().then(function (m) { if (m.prewarm) m.prewarm(['Okay.']); }).catch(function () {});
         r.onLeave = function () { sess.leave(); if (r.releaseLock) r.releaseLock(); setTimeout(function () { sess.end(); }, 5000); };
         sess.on('status', function (ev) {
           if (room !== r) return;
@@ -1042,8 +1136,9 @@
             sys('In the call. zoope is following the live captions.');
             if (!r.greeted) {
               r.greeted = true;
-              // disclosure (Setup, on by default): people are told an AI assistant is attending
-              if (state.profile.announce !== false) sess.chat((state.profile.fullName || r.engine.preferred) + '\'s AI assistant (zoope) is attending this call for them and may answer from their notes.');
+              // disclosure, always: people are told an AI assistant is attending, and that it sees nothing without asking
+              sess.chat('Hi, this is ' + (state.profile.fullName || r.engine.preferred) + '\'s AI assistant (zoope), here on their behalf. ' +
+                'I won\'t look at anyone\'s camera or shared screen unless you say so: type "zoope, you can see my screen" (or "my camera") if you\'d like me to follow along, and "zoope, stop looking" any time.');
               respondWithAI(r, { task: 'join' });
             }
           } else if (ev.state === 'left') {
@@ -1057,6 +1152,14 @@
           if (!ev.chat && wordCount(ev.text) >= 5) yieldTurn(r, ev.speaker);
           addTile(r, ev.speaker);
           hear(ev.speaker, ev.text, ev.chat);
+        });
+        sess.on('videos', function (ev) { if (room === r) onTiles(r, ev.list || []); });
+        // someone is talking right now: zoope stops mid-sentence, like a person (after 3 words, so a cough
+        // or "mm" doesn't cut it off)
+        sess.on('talking', function (ev) {
+          if (room !== r) return;
+          r.othersAt = Date.now(); r.othersWho = ev.speaker;
+          if (ev.words >= 3) yieldTurn(r, ev.speaker);
         });
         // someone is still talking: zoope's AI starts on what they've said so far
         sess.on('partial', function (ev) {
@@ -1092,7 +1195,7 @@
     document.querySelector('.ext-steps').classList.add('hidden');
   });
   // which version of zoope this is, so an outdated copy of the site is easy to spot
-  var BUILD = '2026-10-05 · AI v16';
+  var BUILD = '2026-12-14 · AI v17';
   $('buildTag').textContent = BUILD;
   ZoopeBrain.onStatus(function (st) {
     if (st.state === 'ready' && room) ZoopeBrain.warm(aiPersona(room));
@@ -1113,8 +1216,6 @@
     });
   });
   // personality and style: used by the AI engine for every reply
-  $('announceAi').checked = state.profile.announce !== false;
-  $('announceAi').addEventListener('change', function () { state.profile.announce = $('announceAi').checked; save(); $('styleSaved').textContent = 'Saved.'; });
   $('styleSelect').value = state.profile.style || 'friendly';
   $('styleInstructions').value = state.profile.instructions || '';
   $('styleSelect').addEventListener('change', function () { state.profile.style = $('styleSelect').value; save(); $('styleSaved').textContent = 'Saved.'; });
@@ -1235,6 +1336,7 @@
     r.queue = r.queue.then(function () {
       if (room !== r || ep !== (r.epoch || 0)) return; // someone talked over zoope: this part isn't said
       if (Date.now() - tText > 20000) return; // stuck behind a slow voice for too long: it would come out of nowhere
+      if (noPause && r.live && Date.now() - (r.othersAt || 0) < 350) { yieldTurn(r, r.othersWho || 'someone'); return; }
       return (noPause ? Promise.resolve() : turnGap(r)).then(function () {
         if (room !== r || ep !== (r.epoch || 0)) return;
         r.speaking = true; r.speakStart = Date.now(); r.expr = exprFor(text);
@@ -1272,7 +1374,7 @@
     var until = Date.now() + 2500;
     return new Promise(function (resolve) {
       (function check() {
-        var now = Date.now(), othersTalking = now - (r.othersAt || 0) < 500, tooSoon = now - (r.spokeAt || 0) < 500;
+        var now = Date.now(), othersTalking = now - (r.othersAt || 0) < 350, tooSoon = now - (r.spokeAt || 0) < 400;
         if (room !== r || now >= until || (!othersTalking && !tooSoon)) return resolve();
         setTimeout(check, 120);
       })();
@@ -1286,6 +1388,8 @@
     setTimeout(function () { highlight(speaker, false); }, 900);
     var r = room, before = r.engine.followUps.length;
     r.t0 = Date.now(); r.timed = false;
+    // "zoope, you can see my screen", "yes" (to zoope asking), "stop looking": answered, not replied to by the AI
+    if (consentReply(r, speaker, text)) return;
     var d = r.engine.hear(speaker, text);
     logDecision(d);
     keepReading(r);
@@ -1293,7 +1397,7 @@
     var spec = r.spec, task = d.summon ? 'summon' : 'reply';
     r.spec = null;
     var useSpec = d.speak && spec && spec.commit && spec.speaker === speaker && spec.task === task && sameWords(spec.text, text);
-    if (spec && !useSpec && spec.control.cancel) spec.control.cancel();
+    if (spec && !useSpec) stopReply(spec.control);
     if (!d.speak) return;
     var directedQ = r.engine.isQuestion(text) && (d.addressed || d.oneOnOne);
     var gopts = { task: task, speaker: speaker, text: text, oneOnOne: d.oneOnOne, aiCheck: d.intent === 'aicheck' };
@@ -1314,7 +1418,7 @@
   function preview(r, speaker, text) {
     if (!ZoopeBrain.ready() || ZoopeBrain.status().device === 'wasm' || r.aiBusy || r.speaking) return;
     if (r.spec && r.spec.speaker === speaker && sameWords(r.spec.text, text)) return;
-    if (r.spec && r.spec.control.cancel) r.spec.control.cancel();
+    if (r.spec) stopReply(r.spec.control);
     r.spec = null;
     var d = r.engine.peek(speaker, text);
     if (!d.speak) return;
@@ -1350,11 +1454,12 @@
       return generateReply(r, gopts, decision);
     });
   }
-  // How long zoope may take to start a reply: people answer within seconds, so a reply that can't start by
-  // then is dropped (and a question meant for the user pings them instead). Your notes may take longer.
+  // How long zoope may take to start a reply: people answer within 2–3 seconds, so on Chrome's AI or a GPU
+  // a reply must start within 3 s (by then whatever is written is spoken; if nothing is, it is dropped and
+  // a question meant for the user pings them). The CPU model is slower. Your notes may take longer.
   function replyDeadline(task, from) {
     var cpu = ZoopeBrain.status().device === 'wasm';
-    return from + (task === 'join' ? 20000 : task === 'relay' ? 10000 : cpu ? 15000 : 9000);
+    return from + (task === 'join' ? 20000 : task === 'relay' ? 10000 : cpu ? 12000 : 3000);
   }
   function lateNotice(r, task) {
     if (r.lateShown || task === 'relay') return; // a late note is simply said as you wrote it
@@ -1387,17 +1492,21 @@
       if (talking || !pending.length || room !== r) return;
       talking = true;
       var text = pending.splice(0).join(' ');
-      aiSay(text, { noPause: firstSaid, reply: replyLine }).then(function () { talking = false; pump(); });
+      aiSay(text, { noPause: firstSaid, reply: replyLine }).then(function () { talking = false; pump(); idle(); });
       firstSaid = true;
     };
     var deliver = function (sentence) {
       if (room !== r || cut()) return;
+      r.replyBusy = control; // a reply is under way (also between its pieces): someone talking over it stops it
       setThinking(r, false);
       delivered.push(sentence);
       pending.push(sentence);
       pump();
     };
+    var genDone = false;
+    var idle = function () { if (genDone && !talking && !pending.length && r.replyBusy === control) r.replyBusy = null; };
     var wrapUp = function (res) {
+      genDone = true; idle();
       setThinking(r, false);
       if (room !== r) return null;
       pump();
@@ -1416,19 +1525,30 @@
       if (said) { r.engine.said(said, decision); r.engine.markShared(said); keepReading(r); }
       return res;
     };
-    var gen = ZoopeBrain.generate(Object.assign(aiPersona(r), {
-      notes: notes,
-      // the line being answered is passed separately, so leave that exact entry out of the history
-      history: hist.filter(function (h, i) {
-        if (h.ai || h.speaker !== gopts.speaker || h.text !== gopts.text) return true;
-        for (var j = i + 1; j < hist.length; j++) if (!hist[j].ai && hist[j].speaker === gopts.speaker && hist[j].text === gopts.text) return true;
-        return false;
-      }),
-      fullHistory: hist.slice(),
-      shares: r.engine.sharesToMention().map(function (n) { return n.text; }),
-      firstTimeout: ZoopeBrain.status().device === 'webgpu' ? 10000 : 20000,
-      control: control
-    }, gopts, { deadline: gopts.deadline || replyDeadline(gopts.task, Date.now()) }), function (sentence) { if (held) early.push(sentence); else deliver(sentence); });
+    // who is on the call: the people heard, then invitees not heard yet (by first name, so "Priya" and
+    // "Priya Shah" are one person)
+    var firsts = {}, people = r.engine.speakers.concat(r.engine.attendees).filter(function (n) {
+      var f = String(n || '').split(' ')[0].toLowerCase();
+      if (!f || firsts[f]) return false;
+      return (firsts[f] = true);
+    });
+    var gen = lookFor(r, gopts, control).then(function (seen) {
+      if (control.dead) return null;
+      return ZoopeBrain.generate(Object.assign(aiPersona(r), {
+        notes: notes, people: people,
+        images: seen ? [seen.image] : [], imageNote: seen ? seen.note : '',
+        // the line being answered is passed separately, so leave that exact entry out of the history
+        history: hist.filter(function (h, i) {
+          if (h.ai || h.speaker !== gopts.speaker || h.text !== gopts.text) return true;
+          for (var j = i + 1; j < hist.length; j++) if (!hist[j].ai && hist[j].speaker === gopts.speaker && hist[j].text === gopts.text) return true;
+          return false;
+        }),
+        fullHistory: hist.slice(),
+        shares: r.engine.sharesToMention().map(function (n) { return n.text; }),
+        firstTimeout: ZoopeBrain.status().device === 'webgpu' ? 10000 : 20000,
+        control: control
+      }, gopts, { deadline: gopts.deadline || replyDeadline(gopts.task, Date.now()) }), function (sentence) { if (held) early.push(sentence); else deliver(sentence); });
+    });
     if (!spec) return gen.then(wrapUp);
     spec.task = gopts.task;
     spec.commit = function (d) {
@@ -1448,15 +1568,108 @@
   }
   // Someone talks over zoope: like a person, it stops mid-sentence and lets them speak.
   function yieldTurn(r, speaker) {
-    if (!r.speaking || Date.now() - (r.speakStart || 0) < 600) return;
+    if (!(r.speaking || r.replyBusy) || (r.speaking && Date.now() - (r.speakStart || 0) < 250)) return;
+    if (r.yieldedAt && r.yieldedAt > (r.speakStart || 0)) return; // already stopped for this one
+    r.yieldedAt = Date.now();
+    r.replyBusy = null;
     r.epoch = (r.epoch || 0) + 1;
-    if (r.genControl && r.genControl.cancel) r.genControl.cancel();
+    if (r.genControl) stopReply(r.genControl);
     if (neuralState === 'ready') neural().then(function (m) { if (m.stop) m.stop(); }).catch(function () {});
     if (liteReady()) lite().then(function (m) { if (m.stop) m.stop(); }).catch(function () {});
     if (r.session) r.session.cutVoice();
     r.level = 0;
     sys(r.engine.preferred + ' stopped talking so ' + speaker + ' could speak.');
   }
+  // Stops a reply, also before the AI has started on it (while a picture is being fetched).
+  function stopReply(control) { control.dead = true; if (control.cancel) control.cancel(); }
+
+  /*
+   * Seeing, with permission. zoope never looks at anyone's camera or shared screen unless that person said
+   * yes, in the chat or out loud: when they start sharing their screen, zoope asks them in the chat, and
+   * anyone can say "zoope, you can see my screen / my camera" or "zoope, stop looking". With a yes, a reply
+   * that needs it (they are sharing, or the line is about something to see) gets one still picture, which
+   * goes to the AI on this computer (Chrome's AI, when it can take images) and is not kept.
+   * r.consent: { name: { screen: true|false, camera: true|false } }
+   */
+  var YES = /^(yes|yeah|yep|yup|sure|ok|okay|go ahead|of course|please do|please|that'?s fine|fine|sounds good|absolutely)\b/i;
+  var STOP = /\b(stop|quit|don'?t|do not|no longer|no more)\s+(look|looking|watch|watching|see|seeing|view|viewing)\b/i;
+  var GRANT = /\b(you can|you may|feel free to|go ahead and|ok(ay)? to|allowed to|please)\s+(see|look at|view|watch|check out|check)\b|\b(look at|see|watch) my\b/i;
+  function kindIn(t) { return /screen|slides?|presentation|share|sharing/i.test(t) ? 'screen' : /camera|video|face|webcam|cam\b/i.test(t) ? 'camera' : null; }
+  function consentFor(r, who) { r.consent = r.consent || {}; return (r.consent[who] = r.consent[who] || {}); }
+  function consentReply(r, speaker, text) {
+    if (!r.live || !r.session) return false;
+    var t = String(text), toZoope = /\b(zoope|ai|assistant|bot)\b/i.test(t) || new RegExp('\\b' + String(r.engine.preferred).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'i').test(t);
+    var asked = r.asked && r.asked.who === speaker && Date.now() - r.asked.at < 180000 ? r.asked : null;
+    var c, kind, first = speaker.split(' ')[0];
+    if (STOP.test(t) && (toZoope || asked || hasConsent(r, speaker))) {
+      c = consentFor(r, speaker); c.screen = false; c.camera = false; r.asked = null;
+      r.session.chat('Got it, ' + first + '. I won\'t look at your screen or camera.');
+      sys(speaker + ' said not to look at their screen or camera.');
+      return true;
+    }
+    if ((toZoope || asked) && GRANT.test(t)) kind = kindIn(t) || (asked && asked.kind);
+    else if (asked && YES.test(t.trim())) kind = asked.kind;
+    else if (asked && /^(no|nope|no thanks|no,|not now|rather not)\b/i.test(t.trim())) {
+      consentFor(r, speaker)[asked.kind] = false; r.asked = null;
+      r.session.chat('No problem, ' + first + '. I won\'t look.');
+      return true;
+    }
+    if (!kind) return false;
+    consentFor(r, speaker)[kind] = true; r.asked = null;
+    r.session.chat('Thanks, ' + first + '. I\'ll look at your ' + kind + ' only when it helps me follow along, and nothing is saved. Say "zoope, stop looking" any time.');
+    sys(speaker + ' allowed zoope to see their ' + kind + '.');
+    return true;
+  }
+  function hasConsent(r, who) { var c = r.consent && r.consent[who]; return !!(c && (c.screen || c.camera)); }
+  // the people a tile label belongs to (by the names zoope has heard)
+  function personIn(r, label) {
+    var l = String(label).toLowerCase();
+    return r.engine.speakers.concat(r.engine.attendees, Object.keys(r.consent || {})).filter(function (n) {
+      var f = String(n).split(' ')[0].toLowerCase();
+      return f.length > 1 && l.indexOf(f) >= 0;
+    })[0] || null;
+  }
+  // the meeting reported its video tiles: someone who starts sharing a screen is asked, once
+  function onTiles(r, list) {
+    r.tiles = list;
+    if (!ZoopeBrain.canSee()) return; // nothing to offer: this computer's AI can't look at pictures
+    list.forEach(function (t) {
+      if (t.kind !== 'screen') return;
+      var who = personIn(r, t.label);
+      if (!who) return;
+      var c = consentFor(r, who);
+      if (c.screen !== undefined || c.askedScreen || (r.askedAt && Date.now() - r.askedAt < 60000)) return;
+      c.askedScreen = true; r.askedAt = Date.now();
+      r.asked = { who: who, kind: 'screen', at: Date.now() };
+      r.session.chat(who.split(' ')[0] + ', would you like me (' + (state.profile.fullName || r.engine.preferred) + '\'s AI assistant) to look at your shared screen, so I can follow along? Reply "yes" or "no". Nothing is recorded, and you can say "zoope, stop looking" any time.');
+      sys('zoope asked ' + who + ' whether it may look at their shared screen.');
+    });
+  }
+  // a picture for this reply, if it helps and is allowed: { image, note } or null (never waits more than 0.8 s)
+  var VISUAL = /\b(see|look|looking|screen|slides?|chart|graph|diagram|picture|image|photo|this|here|shown?|showing|share|sharing|camera|wearing|holding|behind me|on my)\b/i;
+  function lookFor(r, gopts, control) {
+    if (!r.live || !r.session || !r.consent || !ZoopeBrain.canSee() || gopts.task === 'join' || gopts.task === 'relay') return Promise.resolve(null);
+    var who = gopts.speaker, c = r.consent[who] || {}, sharing = (r.tiles || []).some(function (t) { return t.kind === 'screen' && personIn(r, t.label) === who; });
+    var kind = c.screen && (sharing || VISUAL.test(gopts.text)) ? 'screen' : c.camera && VISUAL.test(gopts.text) ? 'camera' : null;
+    if (!kind && VISUAL.test(gopts.text || '')) {
+      // about something on screen: whoever is sharing with permission
+      var sharer = (r.tiles || []).map(function (t) { return t.kind === 'screen' ? personIn(r, t.label) : null; }).filter(function (n) { return n && r.consent[n] && r.consent[n].screen; })[0];
+      if (sharer) { who = sharer; kind = 'screen'; }
+    }
+    if (!kind || control.dead) return Promise.resolve(null);
+    var note = 'a picture of ' + who + '\'s ' + (kind === 'screen' ? 'shared screen' : 'camera') + ', just now';
+    // one picture serves the replies of the next few seconds (early drafts while they are still talking)
+    var last = r.lastLook;
+    if (last && last.who === who && last.kind === kind && Date.now() - last.at < 4000) return Promise.resolve({ image: last.image, note: note });
+    return r.session.look(who, kind, 800).then(function (f) {
+      if (!f.ok || control.dead) return null;
+      var key = who + ':' + kind;
+      if (!(r.lookNoted && r.lookNoted[key] > Date.now() - 30000)) { (r.lookNoted = r.lookNoted || {})[key] = Date.now(); sys('zoope looked at ' + who + '\'s ' + kind + ' (they said yes).'); }
+      r.lastLook = { who: who, kind: kind, at: Date.now(), image: f.image };
+      return { image: f.image, note: note };
+    });
+  }
+
   // who zoope is, for the AI (the same all meeting, so the AI can keep it loaded)
   function aiPersona(r) {
     var p = state.profile;
@@ -1848,7 +2061,7 @@
     $('crumbCurrent').textContent = TITLES[route];
     $('onbReturn').classList.toggle('hidden', !!state.onboarded);
     if (route === 'start') { if (!state.onboarded && onbDone(onbStep)) onbStep = onbFirstMissing() || 5; renderOnboarding(); }
-    document.title = route === 'home' ? 'zoope · Your AI meeting stand-in' : TITLES[route] + ' · zoope';
+    document.title = route === 'home' ? 'zoope · Your AI stand-in for video calls' : TITLES[route] + ' · zoope';
     if (route === 'demo') {
       var live = !!(room && room.page === 'demo');
       $('demoIntro').classList.toggle('hidden', live);

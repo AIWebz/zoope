@@ -1159,3 +1159,10 @@ html.phone body:not([data-route="home"]) .phone-gate {
 .check-row { display: flex; gap: 10px; align-items: flex-start; margin-top: 8px; font-size: 13px; line-height: 1.5; color: var(--gray-600); }
 .check-row input { margin-top: 3px; accent-color: var(--accent); }
 .plan-portal { grid-column: 1 / -1; }
+.upload-alt { display: grid; gap: 8px; margin-top: 14px; padding-top: 14px; border-top: 1px dashed var(--gray-200); }
+.upload-alt > b { font-size: 13px; font-weight: 600; color: var(--gray-800); }
+.upload-alt .check-row { margin-top: 0; }
+.file-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.file-btn { position: relative; cursor: pointer; }
+.file-btn input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; }
+.file-btn:focus-within { box-shadow: var(--ring); }

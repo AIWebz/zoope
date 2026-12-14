@@ -68,7 +68,7 @@
             <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg>
           </a>
           <h1 class="hero-wordmark enter" style="--d:1">zoope</h1>
-          <p class="hero-lede enter" style="--d:2">An AI assistant that stands in for you at meetings, with a live, photo-real avatar of you, a voice made from yours, and the judgement to know when to speak. It joins your real Zoom, Meet and Teams calls and speaks as you, and if someone sincerely asks, it says it's an AI.</p>
+          <p class="hero-lede enter" style="--d:2">An AI assistant that stands in for you on video calls, for work, school, clubs, friends or family, with a live, photo-real avatar of you, a voice made from yours, and the judgement to know when to speak. It joins your real Zoom, Meet and Teams calls, always tells people it's your AI assistant, and only looks at someone's screen or camera if they say yes.</p>
           <div class="hero-actions enter" style="--d:3">
             <a href="#/setup" class="btn btn-primary btn-lg">Get started <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></a>
             <a href="#/demo" class="btn btn-secondary btn-lg"><svg class="icon icon-fill" aria-hidden="true"><use href="#i-play"/></svg> Watch the demo</a>
@@ -76,7 +76,7 @@
           <dl class="hero-meta enter" style="--d:4">
             <div><dt>Processing</dt><dd>100% on-device</dd></div>
             <div><dt>External APIs</dt><dd>None</dd></div>
-            <div><dt>Joins</dt><dd>Only when you confirm</dd></div>
+            <div><dt>Disclosure</dt><dd>Always on</dd></div>
           </dl>
         </div>
 
@@ -280,7 +280,7 @@
 
           <section class="panel onb-panel" data-onb="2">
             <h2>Scan your voice and face</h2>
-            <p class="hint-strong">Your live avatar and voice are made on this computer from a short scan: your face, your face with the mouth open (so the avatar's mouth moves naturally, with your own teeth), and 15 seconds of your voice.</p>
+            <p class="hint-strong">Your live avatar and voice are made on this computer: your face, your face with the mouth open (so the avatar's mouth moves naturally, with your own teeth), and your voice. Scan them with the camera and mic, or upload photos and a recording.</p>
             <ul class="onb-checks" id="onbScanChecks"></ul>
             <div class="btn-row"><a href="#/clone" class="btn btn-primary"><svg class="icon" aria-hidden="true"><use href="#i-scan"/></svg>Open the scanner</a></div>
           </section>
@@ -425,7 +425,7 @@
               </select>
               <label class="field-label" for="styleInstructions">Your instructions <span class="muted-2">(optional)</span></label>
               <textarea id="styleInstructions" class="textarea input" rows="3" placeholder="e.g. Keep answers short. Call people by their first name. Don't agree to new deadlines, say you'll check."></textarea>
-              <label class="check-row"><input type="checkbox" id="announceAi" checked> <span>When zoope joins a call, post in the meeting chat that your AI assistant is attending for you. Recommended: recording and AI-disclosure rules in some places and workplaces require telling people.</span></label>
+              <p class="hint disclosure-note">Always on: when zoope joins a call it says in the chat that it is your AI assistant, and its video carries a small "AI avatar" label. It only looks at someone's camera or shared screen if that person says yes.</p>
               <p class="hint" id="styleSaved">Saved automatically.</p>
             </div>
           </section>
@@ -490,7 +490,16 @@
                 <div class="btn-row">
                   <button type="button" class="btn btn-primary" id="scanFace" disabled><svg class="icon" aria-hidden="true"><use href="#i-scan"/></svg><span>Capture front</span></button>
                 </div>
-                <p class="hint" id="scanStatus">Enable the camera to start the scan.</p>
+                <p class="hint" id="scanStatus">Enable the camera to start the scan, or upload photos below.</p>
+                <div class="upload-alt">
+                  <b>Or upload photos</b>
+                  <p class="hint">Two clear, front-facing photos in the same light: one with your mouth closed, and one with your mouth open wide (“ah”) so your teeth show.</p>
+                  <label class="check-row"><input type="checkbox" id="attestFace"> <span>These photos are of me, or I have permission from the person shown.</span></label>
+                  <div class="file-row">
+                    <label class="btn btn-secondary btn-sm file-btn"><input type="file" accept="image/*" id="uploadFront">Mouth closed</label>
+                    <label class="btn btn-secondary btn-sm file-btn"><input type="file" accept="image/*" id="uploadMouth">Mouth open</label>
+                  </div>
+                </div>
                 <div class="avatar-stage">
                   <canvas id="avatarCanvas" width="400" height="400"></canvas>
                 </div>
@@ -528,7 +537,13 @@
                   <button type="button" class="btn btn-secondary" id="playSample" disabled><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg>Play recording</button>
                 </div>
                 <div class="meter sample-meter"><span id="sampleMeter"></span></div>
-                <p class="hint" id="scanVoiceStatus">Enable the camera &amp; mic first.</p>
+                <p class="hint" id="scanVoiceStatus">Enable the camera &amp; mic first, or upload a recording below.</p>
+                <div class="upload-alt">
+                  <b>Or upload a recording</b>
+                  <p class="hint">Any recording of you speaking, a phrase or a few sentences: at least 3 seconds of clear speech (10–30 seconds sounds best). MP3, WAV, M4A, OGG, or a video file.</p>
+                  <label class="check-row"><input type="checkbox" id="attestVoice"> <span>This is my voice, or I have the speaker's permission.</span></label>
+                  <div class="file-row"><label class="btn btn-secondary btn-sm file-btn"><input type="file" accept="audio/*,video/*" id="uploadVoice">Upload a recording</label></div>
+                </div>
 
                 <div class="voice-profile hidden" id="voiceProfile">
                   <dl class="vp-stats">

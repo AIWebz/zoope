@@ -28,7 +28,14 @@
   }
   function onEngine(m) { if (handlers[m.id]) handlers[m.id](m); }
   var readyWaiters = [];
-  function nowReady() { var w = readyWaiters; readyWaiters = []; w.forEach(function (fn) { fn(true); }); }
+  function nowReady() { checkVision(); var w = readyWaiters; readyWaiters = []; w.forEach(function (fn) { fn(true); }); }
+  // whether the AI can look at a picture (Chrome's AI with image input); zoope's own model can't
+  var seeing = false;
+  function checkVision() {
+    seeing = false;
+    if (mode === 'nano' && global.ZoopeNano) global.ZoopeNano.vision().then(function (v) { seeing = !!v; });
+    else if (mode === 'ext' && global.ZoopeBridge.ai.vision) global.ZoopeBridge.ai.vision().then(function (r) { seeing = !!(r && r.vision); });
+  }
   function waitReady(ms) {
     return new Promise(function (resolve) {
       readyWaiters.push(resolve);
@@ -178,9 +185,12 @@
         'Facts about your own work and plans come only from your notes; if they do not say, start with [ASK] and say you will check. ' +
         'If someone sincerely asks whether you are an AI, say you are ' + name + '\'s AI avatar.';
     }
-    return 'You are ' + full + ', talking with colleagues on a live video call. Talk exactly like a real person on a call: ' +
-      'casual spoken English with contractions, one to three short sentences that respond to what was just said. ' + style + '\n' +
-      'Answer right away: put the answer first. A natural opener like "Yeah,", "So,", "Hmm," or "Oh," is fine now and then, never the same one twice in a row. ' +
+    return 'You are ' + full + '\'s AI assistant, speaking for them as ' + full + ' on a live video call (it could be work, school, friends or family). ' +
+      'Talk like a real person on a call: casual spoken English with contractions, one to three short sentences that respond to what was just said. ' + style + '\n' +
+      'Understand before you answer: work out what the person actually means and wants (a question, a request, an opinion, a joke, or just chatting), ' +
+      'using the whole conversation: who said what, what was asked earlier, and what is still open. If they refer back to something ("that", "it", "what Sam said"), ' +
+      'work out what it is from the conversation. If you can see an image of someone\'s screen or camera, use what is in it. Then respond to what they meant.\n' +
+      'Answer right away: start with a short first sentence (under 10 words) that answers, then add detail only if needed. A natural opener like "Yeah,", "So,", "Hmm," or "Oh," is fine now and then, never the same one twice in a row. ' +
       'Never sound like an assistant or a chatbot: no "Great question", no "Certainly", no "I\'d be happy to help", no offers of more help, no lists, no emojis, no formal sign-offs. ' +
       'Do not repeat yourself. If something is unclear, ask a short question back, as people do.\n' +
       'Facts about your own work, plans, schedule and numbers come only from your notes. ' +
@@ -264,6 +274,8 @@
         'keeping every fact (names, days, times, numbers) exactly. Do not reply to it or acknowledge it; tell it to them.'
       : opts.speaker + ' said: "' + opts.text + '"' + (opts.oneOnOne ? ' (just the two of you are on the call)' : '') + '\nReply to ' + opts.speaker + '.';
     var context = 'It is ' + now.toLocaleString(undefined, { weekday: 'long', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + '.\n' +
+      ((opts.people || []).length ? 'People on the call: ' + opts.people.join(', ') + '.\n' : '') +
+      ((opts.images || []).length ? 'With you: ' + opts.imageNote + ' (attached).\n' : '') +
       (notes.length ? 'Your notes (the only source for facts about your own work and plans):\n' + notes.map(function (n) { return '- ' + n; }).join('\n') + '\n' : 'You have no notes about your own work and plans.\n') +
       ((opts.shares || []).length ? 'Bring this up when it fits:\n' + opts.shares.map(function (n) { return '- ' + n; }).join('\n') + '\n' : '');
     var user = context + '\n' + (convo ? 'Conversation so far:\n' + convo + '\n\n' : '') + askLine;
@@ -280,6 +292,14 @@
       };
       var stop = function () { send({ id: id, kind: 'stop' }); };
       if (opts.control) opts.control.cancel = function () { if (!finished) { stop(); finish(null); } };
+      // speaks the words written so far (3 or more, up to the last complete word) as the first piece
+      var atDeadline = function () {
+        var cut = buf.lastIndexOf(' ');
+        if (cut < 0 || words(buf.slice(0, cut)).length < 3 || garbled(buf)) return false;
+        var piece = buf.slice(0, cut);
+        buf = buf.slice(cut);
+        return take(piece, true) !== false && spoken.length > 0;
+      };
       var take = function (sentence, clause) {
         var t = sentence.replace(/^\s*["“]|["”]\s*$/g, '').replace(/^(You|Me|[A-Z][a-z]+( \(you\))?):\s*/, '').trim();
         // broken output is never spoken
@@ -302,13 +322,14 @@
       handlers[id] = function (m) {
         if (finished) return;
         if (m.kind === 'token') {
-          // too late to start talking now
-          if (!spoken.length && opts.deadline && Date.now() > opts.deadline) { stop(); finish(null); return; }
+          // the deadline (people answer within 2–3 s): what is written so far is said now, at a word boundary,
+          // and the rest follows; with nothing written yet, the reply is dropped
+          if (!spoken.length && opts.deadline && Date.now() > opts.deadline && !atDeadline()) { stop(); finish(null); return; }
           if (!gotToken) {
             gotToken = true; clearTimeout(firstTimer);
             firstTimer = setTimeout(function () {
               if (spoken.length || finished) return;
-              if (opts.deadline && Date.now() >= opts.deadline - 100) { stop(); finish(null); return; }
+              if (opts.deadline && Date.now() >= opts.deadline - 100) { if (!atDeadline()) { stop(); finish(null); } return; }
               if (buf.trim()) { take(buf + '.'); buf = ''; }
             }, limit(12000));
           }
@@ -340,7 +361,10 @@
       firstTimer = setTimeout(function () { if (!gotToken || (!spoken.length && opts.deadline)) { stop(); finish(null); } }, limit(opts.firstTimeout || 15000));
       var um = { role: 'user', content: user };
       // Chrome's AI already has the conversation read (see warm()); it only reads the new part
-      if (mode === 'nano' || mode === 'ext') { um.lines = convoLines(opts.fullHistory || opts.history, opts); um.short = context + '\n' + askLine; }
+      if (mode === 'nano' || mode === 'ext') {
+        um.lines = convoLines(opts.fullHistory || opts.history, opts); um.short = context + '\n' + askLine;
+        if ((opts.images || []).length) um.images = opts.images; // seen with permission (see app.js)
+      }
       send({ id: id, kind: 'ask', messages: [{ role: 'system', content: sys }, um], maxTokens: task === 'reply' || task === 'relay' ? (cpu ? 64 : 110) : 24 });
     });
   }
@@ -349,6 +373,7 @@
 
   global.ZoopeBrain = {
     load: load, generate: generate, warm: warm, humanize: humanize,
+    canSee: function () { return state === 'ready' && seeing; },
     ready: function () { return state === 'ready'; },
     status: function () { return { state: state, device: device, model: model, progress: progress, error: lastError, source: source }; },
     lastError: function () { return lastError; },

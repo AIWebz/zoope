@@ -15,13 +15,18 @@
  * So one session per system prompt is kept warm, and each reply runs in a clone of it (instant).
  * The meeting's conversation is added to a session line by line as it happens (append), so a reply
  * only has to read the new question, not the whole meeting again. A user message may carry
- * { lines: [conversation lines], short: 'the prompt without them' } for this.
+ * { lines: [conversation lines], short: 'the prompt without them' } for this, and { images: [data URLs] }
+ * when it may see something (a shared screen or camera, with that person's permission).
+ * ZoopeNano.vision()                      → whether this Chrome's AI can take images
  */
 (function (g) {
   'use strict';
   var LM = function () { return g.LanguageModel || (g.ai && g.ai.languageModel) || null; };
   var LANG = { expectedInputs: [{ type: 'text', languages: ['en'] }], expectedOutputs: [{ type: 'text', languages: ['en'] }] };
-  var running = {};
+  // with image input (newer Chrome): sessions made this way can also look at a picture
+  var LANG_IMG = { expectedInputs: [{ type: 'text', languages: ['en'] }, { type: 'image' }], expectedOutputs: [{ type: 'text', languages: ['en'] }] };
+  var running = {}, mm = null;
+  function opts() { return mm ? LANG_IMG : LANG; }
 
   function status() {
     var lm = LM();
@@ -29,8 +34,15 @@
     var fn = lm.availability || lm.capabilities;
     return Promise.resolve(fn.call(lm, LANG)).then(function (a) {
       if (a && typeof a === 'object') a = a.available === 'readily' ? 'available' : a.available === 'after-download' ? 'downloadable' : 'unavailable'; // older API
-      return a || 'unavailable';
+      a = a || 'unavailable';
+      return a === 'available' ? vision().then(function () { return a; }) : a;
     }).catch(function () { return 'unavailable'; });
+  }
+  function vision() {
+    var lm = LM();
+    if (mm !== null) return Promise.resolve(mm);
+    if (!lm || !lm.availability) return Promise.resolve(mm = false);
+    return Promise.resolve(lm.availability(LANG_IMG)).then(function (a) { return (mm = a === 'available'); }).catch(function () { return (mm = false); });
   }
 
   function download(onProgress) {
@@ -51,14 +63,14 @@
     var old = base.p;
     if (old) old.then(function (s) { try { s.destroy(); } catch (e) { /* gone */ } }, function () {});
     base.key = sys;
-    base.p = lm.create(Object.assign({ initialPrompts: sys ? [{ role: 'system', content: sys }] : [] }, LANG));
+    base.p = lm.create(Object.assign({ initialPrompts: sys ? [{ role: 'system', content: sys }] : [] }, opts()));
     base.p.catch(function () { if (base.key === sys) { base.key = null; base.p = null; } });
     return base.p;
   }
   // a fresh session for one reply: a clone of the warm one, or a new one if cloning isn't possible
   function sessionFor(sys, signal) {
     var lm = LM();
-    var fresh = function () { return lm.create(Object.assign({ initialPrompts: sys ? [{ role: 'system', content: sys }] : [], signal: signal }, LANG)); };
+    var fresh = function () { return lm.create(Object.assign({ initialPrompts: sys ? [{ role: 'system', content: sys }] : [], signal: signal }, opts())); };
     return warm(sys).then(function (b) {
       if (!b.clone) return fresh();
       return b.clone({ signal: signal }).catch(function () { base.key = null; base.p = null; return fresh(); });
@@ -113,9 +125,15 @@
         .then(function (c) { text = um.short; return c; })
         .catch(function (err) { if (ctl.signal.aborted) throw err; conv.key = null; return sessionFor(sys, ctl.signal); });
     } else made = sessionFor(sys, ctl.signal);
-    return made.then(function (s) {
+    // pictures (a shared screen or camera, seen with permission) go in with the text when this AI takes images
+    var pics = mm && um.images && um.images.length ? Promise.all(um.images.map(function (u) { return fetch(u).then(function (r) { return r.blob(); }); })) : Promise.resolve(null);
+    return Promise.all([made, pics.catch(function () { return null; })]).then(function (got) {
+      var s = got[0], blobs = got[1];
       session = s;
-      var stream = s.promptStreaming(text, { signal: ctl.signal });
+      var input = text;
+      if (blobs && blobs.length) input = [{ role: 'user', content: [{ type: 'text', value: text }].concat(blobs.map(function (b) { return { type: 'image', value: b }; })) }];
+      var stream;
+      try { stream = s.promptStreaming(input, { signal: ctl.signal }); } catch (e) { stream = s.promptStreaming(text, { signal: ctl.signal }); }
       var reader = stream.getReader(), sofar = '';
       function pump() {
         return reader.read().then(function (r) {
@@ -142,5 +160,5 @@
 
   function stop(id) { if (running[id]) { try { running[id].abort(); } catch (e) { /* done */ } } }
 
-  g.ZoopeNano = { status: status, download: download, ask: ask, stop: stop, warm: function (sys, lines) { return (lines ? convFor(sys, lines) : warm(sys)).then(function () { return true; }); } };
+  g.ZoopeNano = { status: status, download: download, ask: ask, stop: stop, vision: vision, warm: function (sys, lines) { return (lines ? convFor(sys, lines) : warm(sys)).then(function () { return true; }); } };
 })(typeof self !== 'undefined' ? self : window);

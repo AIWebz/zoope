@@ -171,6 +171,9 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         chrome.runtime.sendMessage({ type: 'aiToEngine', msg: { id: tab + ':' + msg.id, kind: 'ask', messages: msg.messages, maxTokens: msg.maxTokens } }).catch(() => {});
         return { ok: true };
       }
+      case 'aiVision':
+        // can Chrome's AI here look at a picture (a shared screen or camera, with permission)?
+        return { vision: (await nanoAvailable()) && !!(await self.ZoopeNano.vision()) };
       case 'aiWarm':
         // get Chrome's AI ready for this meeting's replies ahead of time
         if (await nanoAvailable()) self.ZoopeNano.warm(msg.system, msg.lines || null).catch(() => {});

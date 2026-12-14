@@ -62,6 +62,7 @@
   Session.prototype._send = function (msg) { return call({ type: 'toMeeting', sessionId: this.id, msg: msg }); };
   Session.prototype._event = function (ev) {
     if (ev.type === 'signal') { this._signal(ev.data); return; }
+    if (ev.type === 'frame') { var w = this._looks && this._looks[ev.id]; if (w) { delete this._looks[ev.id]; w(ev); } return; }
     this._emit(ev.type, ev);
   };
 
@@ -115,6 +116,19 @@
   Session.prototype.face = function (f) { return this._send({ type: 'face', face: f }); };
   // zoope was talked over: the mouth stops with the voice
   Session.prototype.cutVoice = function () { return this._send({ type: 'mouthCut' }); };
+  /*
+   * One picture of a person's shared screen or camera from the meeting (only ever asked for after that
+   * person said yes). Resolves to { ok, image (a JPEG data URL), label } or { ok: false } after `ms`.
+   */
+  Session.prototype.look = function (who, kind, ms) {
+    var self = this, id = 'l' + (++seq);
+    this._looks = this._looks || {};
+    return new Promise(function (resolve) {
+      self._looks[id] = resolve;
+      self._send({ type: 'look', id: id, who: who, kind: kind });
+      setTimeout(function () { if (self._looks[id]) { delete self._looks[id]; resolve({ ok: false }); } }, ms || 800);
+    });
+  };
   Session.prototype.chat = function (text) { return this._send({ type: 'chat', text: text }); };
   Session.prototype.focus = function () { return call({ type: 'focusMeeting', sessionId: this.id }); };
   Session.prototype.leave = function () { return this._send({ type: 'leave' }); };
@@ -158,6 +172,7 @@
       connect: function () { return call({ type: 'aiConnect' }, 15000); },
       ask: function (id, messages, maxTokens) { return call({ type: 'aiAsk', id: id, messages: messages, maxTokens: maxTokens }, 15000); },
       stop: function (id) { return call({ type: 'aiStop', id: id }); },
+      vision: function () { return call({ type: 'aiVision' }, 8000); },
       warm: function (system, lines) { return call({ type: 'aiWarm', system: system, lines: lines || null }); },
       garbled: function () { return call({ type: 'aiGarbled' }); },
       on: function (fn) { aiListeners.push(fn); }
