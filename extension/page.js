@@ -67,6 +67,23 @@
         } catch (err) { tell('log', 'signal: ' + err.message); }
       };
       pc.onconnectionstatechange = () => tell('log', 'voice link ' + pc.connectionState);
+      // A clock for the avatar that Chrome doesn't slow down in a background tab: the voice arrives as audio
+      // every 10 ms (silence included); about 30 times a second it tells the extension to draw a frame.
+      if (window.MediaStreamTrackProcessor) {
+        try {
+          const reader = new MediaStreamTrackProcessor({ track: audio.clone() }).readable.getReader();
+          let last = 0;
+          (async () => {
+            for (;;) {
+              const { value, done } = await reader.read();
+              if (done) return;
+              if (value && value.close) value.close();
+              const now = performance.now();
+              if (now - last >= 33) { last = now; tell('tick'); }
+            }
+          })().catch(() => {});
+        } catch (e) { /* not available: timers only */ }
+      }
       // how late the voice plays here (one 20 ms audio frame plus the jitter buffer), so the avatar's
       // mouth can be timed to the voice the meeting hears
       let lastDelay = 0, lastCount = 0;

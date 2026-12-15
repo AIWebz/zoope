@@ -23,6 +23,10 @@ const EYES = [
   { upper: [466, 388, 387, 386, 385, 384, 398], lower: [249, 390, 373, 374, 380, 381, 382] }
 ];
 
+/* MediaPipe's own triangle layout of its 468 face points (from FaceLandmarker.FACE_LANDMARKS_TESSELATION),
+   made to deform smoothly; it has holes at the eyes and mouth. */
+const FACE_TESS = '34,127,139,34,127,234,34,139,156,127,139,162,0,11,37,0,11,267,0,37,164,11,37,72,120,231,232,37,39,72,37,39,167,39,72,73,121,128,232,47,121,128,128,232,233,69,104,105,67,69,104,67,69,108,171,175,199,148,171,175,50,101,118,50,101,205,101,118,119,39,40,73,39,40,92,40,73,74,9,151,337,9,108,151,48,115,131,48,115,219,115,131,220,194,204,211,40,74,185,40,185,186,42,80,183,42,80,81,42,183,184,80,183,191,40,92,186,92,186,216,118,229,230,202,212,214,18,83,201,17,18,83,17,18,313,17,83,84,61,76,146,61,76,184,29,30,160,29,30,224,30,160,161,56,157,173,56,173,190,106,194,204,135,192,214,165,203,206,98,165,203,21,71,162,21,68,71,45,51,134,4,45,51,23,24,144,23,24,229,23,144,145,77,91,146,50,187,205,187,205,207,200,201,208,18,200,201,18,200,421,91,106,182,106,182,194,90,91,181,91,181,182,84,85,180,17,84,85,36,203,206,140,148,171,140,148,176,39,92,165,189,193,244,193,244,245,28,158,159,161,246,247,3,196,236,3,196,197,54,68,104,8,168,193,8,168,417,117,228,229,31,117,228,55,189,193,55,189,221,97,98,99,97,98,165,97,99,242,98,99,240,47,126,217,47,100,121,47,100,126,100,126,142,79,166,218,79,218,237,166,218,219,26,154,155,49,131,209,135,136,150,135,136,138,135,150,169,52,53,223,52,53,63,53,223,224,51,134,236,45,134,220,140,170,211,140,170,176,67,108,109,43,106,204,43,91,106,43,91,146,119,120,230,120,230,231,130,226,247,52,63,105,20,238,242,46,70,156,62,78,96,62,78,191,46,53,63,46,53,225,46,63,70,34,143,227,34,143,156,34,227,234,111,117,123,44,125,237,19,125,141,19,44,125,205,206,216,22,153,154,36,142,203,36,100,142,36,100,101,57,202,212,20,60,99,20,60,166,60,99,240,20,99,242,28,157,158,113,226,247,35,113,226,35,113,124,27,159,160,202,204,210,202,210,214,204,210,211,113,225,247,46,113,225,46,113,124,43,202,204,62,76,77,62,76,183,76,77,146,62,77,96,123,137,177,116,123,137,116,137,227,38,41,72,38,41,81,41,72,73,129,142,203,64,98,240,64,98,129,49,102,129,64,102,129,49,64,102,49,64,129,41,73,74,207,212,216,207,212,214,42,74,184,74,184,185,169,170,211,149,170,176,66,69,105,66,69,107,6,122,168,6,122,196,6,168,351,122,168,193,123,147,187,123,147,177,147,187,213,77,90,91,77,90,96,55,65,107,55,65,221,89,90,180,89,90,96,90,180,181,100,101,120,100,120,121,63,104,105,93,137,227,93,227,234,85,86,179,15,85,86,49,129,209,86,87,178,14,86,87,8,55,193,8,9,55,8,9,285,9,55,107,22,23,145,22,23,230,22,145,153,88,89,179,88,89,96,89,179,180,6,196,197,88,95,96,138,172,215,136,138,172,58,172,215,48,219,235,3,195,197,3,51,236,3,51,195,43,61,146,175,199,396,171,199,208,38,81,82,110,144,163,52,65,66,52,65,222,65,66,107,52,66,105,69,107,108,108,109,151,48,64,235,64,235,240,126,209,217,126,129,209,126,129,142,35,111,226,35,111,143,50,123,187,50,117,118,50,117,123,52,222,223,125,141,241,65,221,222,195,197,248,7,25,33,7,25,110,25,33,130,44,220,237,70,71,139,71,139,162,70,139,156,122,193,245,33,130,247,150,169,170,174,188,196,174,196,236,2,97,167,2,97,141,141,241,242,37,164,167,12,38,72,13,38,82,63,68,104,63,68,71,92,206,216,92,165,206,198,209,217,198,217,236,97,165,167,115,218,219,115,218,220,218,220,237,112,133,243,112,133,155,112,243,244,238,239,241,238,241,242,135,169,214,133,173,190,133,190,243,32,171,208,125,237,241,86,178,179,85,179,180,84,180,181,83,84,181,83,181,182,83,182,201,93,132,137,132,137,177,62,183,191,76,183,184,61,184,185,57,61,185,57,185,186,57,186,212,186,212,216,187,207,214,237,239,241,79,237,239,1,4,44,1,4,274,4,44,45,32,194,201,32,194,211,32,201,208,138,213,215,59,166,219,59,219,235,2,94,141,2,94,370,59,75,166,59,75,235,75,235,240,24,110,144,24,110,228,24,228,229,25,130,226,23,229,230,22,230,231,22,26,154,22,26,231,26,231,232,26,112,155,26,112,232,112,232,233,189,190,243,189,190,221,189,243,244,56,190,221,28,56,157,28,56,221,28,221,222,27,28,159,27,28,222,27,222,223,27,29,160,27,29,223,29,223,224,30,224,225,30,225,247,79,238,239,20,79,238,20,79,166,60,75,240,60,75,166,147,177,215,147,213,215,112,233,244,233,244,245,128,233,245,114,128,188,128,188,245,174,217,236,114,174,188,114,174,217,131,198,209,131,134,220,131,134,198,134,198,236,58,132,177,58,177,215,35,124,143,124,143,156,7,110,163,25,110,228,356,368,389,11,267,302,349,350,452,269,302,303,343,357,412,277,343,357,277,343,437,357,453,465,357,452,453,297,332,333,152,175,377,175,377,396,347,348,450,330,348,349,330,347,348,270,304,409,270,303,304,9,336,337,278,279,360,278,279,294,279,360,429,262,418,431,262,418,421,304,408,409,310,407,415,270,409,410,422,430,434,313,314,405,17,314,315,17,313,314,306,307,375,260,388,466,260,387,388,286,414,441,286,398,414,335,406,418,406,418,421,335,418,424,364,367,416,367,416,433,364,416,434,327,358,423,251,284,298,284,298,333,251,298,301,4,5,51,4,5,281,253,373,374,307,320,321,307,320,325,320,321,405,307,321,375,425,427,436,411,427,434,411,425,427,18,313,421,321,405,406,320,404,405,16,17,315,16,17,85,425,426,436,266,425,426,369,377,400,369,377,396,322,391,426,269,391,393,269,322,391,417,464,465,257,386,387,257,258,386,257,258,442,260,466,467,399,419,456,284,332,333,8,285,417,340,346,352,261,340,346,261,340,446,261,346,448,285,413,417,285,413,441,327,328,460,329,355,371,392,438,439,256,341,382,256,341,452,420,429,437,360,420,429,364,394,434,379,394,395,364,379,394,283,444,445,283,443,444,275,363,440,262,369,431,262,369,396,297,337,338,273,321,375,273,321,335,349,451,452,349,450,451,342,446,467,282,293,334,458,461,462,276,353,383,308,324,325,276,300,383,293,300,301,276,293,300,345,372,447,345,352,366,340,345,352,340,345,372,1,19,44,1,19,274,19,274,354,248,281,456,256,381,382,252,256,381,252,256,451,199,200,428,199,200,208,266,330,425,329,330,349,266,329,330,266,329,371,273,287,422,273,287,291,273,422,424,287,422,432,250,328,462,258,286,384,258,286,441,286,384,398,258,384,385,265,353,372,265,342,353,265,342,446,257,259,387,257,259,443,424,430,431,276,342,353,276,342,445,273,335,424,292,307,325,345,366,447,271,303,304,271,302,303,266,423,426,266,371,423,294,455,460,278,294,455,279,294,358,279,294,331,271,272,304,271,272,311,272,304,408,427,432,436,427,432,434,272,407,408,394,430,431,394,430,434,369,395,400,369,395,431,299,333,334,351,417,465,168,351,417,280,352,411,280,411,425,319,320,325,319,320,404,295,296,336,319,403,404,348,349,450,293,298,333,293,298,301,293,333,334,323,447,454,15,16,85,15,16,315,15,315,316,279,358,429,14,15,86,14,15,316,14,316,317,9,285,336,329,349,350,252,380,381,252,374,380,318,402,403,6,197,419,318,319,403,318,319,325,364,365,367,364,365,379,365,367,397,367,397,435,344,438,439,344,438,440,5,195,281,287,291,409,273,291,375,199,396,428,268,271,311,268,271,302,268,311,312,254,339,373,254,339,448,339,373,390,282,296,334,347,449,450,346,347,449,264,447,454,296,299,336,296,299,334,299,336,337,10,151,338,278,439,455,292,407,415,358,371,423,355,358,371,355,358,429,280,346,352,280,346,347,282,442,443,19,94,141,19,94,370,295,441,442,248,419,456,197,248,419,255,263,359,255,359,446,263,359,467,274,275,440,274,440,457,300,368,383,351,412,465,351,412,419,263,466,467,301,368,389,378,395,400,378,379,395,322,426,436,2,164,167,2,164,393,370,461,462,0,164,267,164,267,393,11,12,302,11,12,72,12,268,302,12,13,38,12,13,268,13,268,312,300,301,368,391,423,426,355,429,437,327,391,423,326,327,391,326,327,328,326,391,393,438,440,457,341,362,382,341,362,463,457,459,461,362,414,463,262,396,428,354,457,461,316,402,403,315,403,404,314,404,405,313,406,421,313,405,406,361,366,401,306,407,408,291,408,409,287,410,432,287,409,410,410,432,436,411,416,434,411,416,433,264,368,383,309,438,457,309,457,459,352,376,411,352,376,401,376,401,435,4,275,281,4,274,275,262,421,428,294,327,460,294,327,358,367,433,435,289,439,455,326,370,462,2,326,393,2,326,370,305,455,460,254,448,449,255,261,446,255,261,448,253,449,450,252,450,451,256,451,452,341,453,464,341,452,453,413,463,464,413,414,441,413,414,463,258,441,442,257,442,443,259,443,444,260,445,467,260,444,445,342,445,467,458,459,461,250,458,462,250,458,459,289,392,439,289,290,392,289,290,305,290,328,460,376,433,435,250,290,328,250,290,392,341,463,464,453,464,465,357,412,465,399,412,419,343,399,437,343,399,412,360,363,420,360,363,440,399,437,456,363,420,456,288,401,435,353,372,383,255,339,448,249,255,339,249,255,263,249,339,390,33,246,247,362,398,414,120,121,232,47,114,128,47,114,217,67,103,104,148,152,175,118,119,230,101,119,120,9,107,108,48,49,131,48,49,64,30,161,247,182,194,201,135,138,192,138,192,213,98,129,203,21,54,68,5,51,195,205,207,216,36,205,206,39,165,167,54,103,104,31,111,117,31,111,226,53,224,225,32,140,171,32,140,211,46,124,156,78,95,96,63,70,71,116,143,227,111,116,123,111,116,143,36,101,205,43,57,202,43,57,61,41,42,74,41,42,81,169,210,211,169,210,214,88,178,179,117,118,229,10,109,151,44,45,220,122,188,196,122,188,245,149,150,170,187,192,214,187,192,213,97,141,242,25,31,226,25,31,228,264,356,454,264,356,368,267,269,302,267,269,393,350,357,452,277,350,357,297,299,333,297,299,337,280,330,347,280,330,425,269,270,303,269,270,322,151,337,338,278,344,360,278,344,439,344,360,440,418,424,431,272,310,407,272,310,311,270,322,410,322,410,436,422,432,434,291,306,408,291,306,375,259,260,387,259,260,444,251,301,389,275,281,363,253,254,373,253,254,449,200,421,428,321,335,406,314,315,404,413,417,464,258,385,386,346,448,449,326,328,462,277,355,437,277,329,350,277,329,355,309,392,438,282,283,293,282,283,443,281,363,456,359,446,467,292,308,325,292,308,415,276,283,293,276,283,445,264,372,447,264,372,383,274,354,457,19,354,370,422,424,430,292,306,307,292,306,407,352,366,401,279,331,358,294,331,358,394,395,431,6,351,419,376,411,433,285,295,441,285,295,336,323,366,447,315,316,403,316,317,402,252,253,374,252,253,450,318,324,325,288,397,435,195,248,281,282,295,296,282,295,442,265,340,446,265,340,372,354,370,461,420,437,456,323,361,366,289,305,455,250,309,459,250,309,392,290,305,460,288,361,401'.split(',').map(Number);
+
 /* Bowyer–Watson Delaunay triangulation of 2D points; returns index triples. */
 function delaunay(pts) {
   const n = pts.length, big = 1e5;
@@ -140,7 +144,15 @@ async function build(P) {
       pts.push([x, y]);
     }
   }
-  const tris = delaunay(pts);
+  // Delaunay can leave near-flat slivers (three points almost in a line). When their corners move
+  // differently (lips, jaw, nose depth), a sliver stretches into a smeared dark wedge; drop them: the photo
+  // drawn behind the mesh fills the hairline gap they leave.
+  const tris = delaunay(pts).filter(([a, b, c]) => {
+    const A = pts[a], B = pts[b], C = pts[c];
+    const area = Math.abs((B[0] - A[0]) * (C[1] - A[1]) - (C[0] - A[0]) * (B[1] - A[1])) / 2;
+    const L = Math.max(Math.hypot(B[0] - A[0], B[1] - A[1]), Math.hypot(C[0] - B[0], C[1] - B[1]), Math.hypot(A[0] - C[0], A[1] - C[1]));
+    return L < 3 || 2 * area / L >= 0.9;
+  });
   const N = pts.length;
 
   // per-vertex depth and motion weights
@@ -160,11 +172,13 @@ async function build(P) {
   }
 
   // jaw: lower lip and chin follow the jaw; corners partly; upper lip lifts a hair
-  const UPPER = new Set(UPPER_LIP), LOWER_IN = new Set(LOWER_LIP_INNER);
+  const UPPER = new Set(UPPER_LIP), LOWER_IN = new Set(LOWER_LIP_INNER), UPPER_INNER = new Set([191, 80, 81, 82, 13, 312, 311, 310, 415]);
   const mouthY = (lm[13][1] + lm[14][1]) / 2;
   for (let i = 0; i < n; i++) {
     const [x, y] = lm[i];
-    if (UPPER.has(i)) { jawW[i] = (i === 61 || i === 291 || i === 78 || i === 308) ? 0.35 : -0.06; continue; }
+    // the upper lip lifts a little as the mouth opens (more at its inner edge, showing the upper teeth); the
+    // corners go about a third of the way down with the jaw
+    if (UPPER.has(i)) { jawW[i] = (i === 61 || i === 291 || i === 78 || i === 308) ? 0.35 : UPPER_INNER.has(i) ? -0.16 : -0.08; continue; }
     if (!LOWER_IN.has(i) && y <= mouthY + 0.5) continue;
     const wx = 1 - Math.pow((x - lm[1][0]) / (faceW * 0.55), 2);
     const t = clamp((y - mouthY) / (chin - mouthY), 0, 1);
@@ -207,13 +221,15 @@ const VERT = `
   varying vec2 vUv;
   void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
 const FRAG = `
-  uniform sampler2D map; uniform float time; uniform float grain;
+  uniform sampler2D map; uniform float time; uniform float grain; uniform float expo; uniform float vig;
   varying vec2 vUv;
   float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
   void main() {
     vec4 c = texture2D(map, vUv);
     float g = hash(gl_FragCoord.xy + fract(time) * 117.0) - 0.5;
-    gl_FragColor = vec4(c.rgb + g * grain, c.a);
+    // a webcam's look: its auto-exposure breathes a little, and the lens darkens toward the edges
+    vec3 rgb = c.rgb * expo * mix(1.0, 0.86, vig * smoothstep(0.42, 0.9, distance(vUv, vec2(0.5))));
+    gl_FragColor = vec4(rgb + g * grain, c.a);
     #include <colorspace_fragment>
   }`;
 
@@ -249,11 +265,24 @@ export function attach(canvas, face, getLevel, opts = {}) {
     canvas.id = id;
     canvas.style.display = '';
   };
-  // rAF stops in background tabs; a stream must keep producing frames, so fall back to a timer there
-  const schedule = (fn) => {
-    if (direct && document.hidden) timer = setTimeout(() => fn(performance.now()), 1000 / 30);
-    else raf = requestAnimationFrame(fn);
+  // rAF stops in background tabs; a stream must keep producing frames, so fall back to a timer there.
+  // Chrome also slows a background tab's timers to about once a second, which would freeze the avatar
+  // (and its mouth) for the meeting; so a streaming avatar can also be driven by canvas.__zoopeTick(),
+  // which the meeting tab calls from a clock that isn't slowed (its incoming voice audio).
+  let pendingFn = null, lastFrameAt = 0;
+  const runPending = () => {
+    const f = pendingFn;
+    if (!f) return;
+    pendingFn = null; clearTimeout(timer); cancelAnimationFrame(raf);
+    lastFrameAt = performance.now();
+    f(lastFrameAt);
   };
+  const schedule = (fn) => {
+    pendingFn = fn;
+    if (direct && document.hidden) timer = setTimeout(runPending, 1000 / 30);
+    else raf = requestAnimationFrame(runPending);
+  };
+  if (direct) canvas.__zoopeTick = () => { if (pendingFn && performance.now() - lastFrameAt > 28) runPending(); };
 
   build(face.portrait).then((M) => {
     if (stopped) return;
@@ -276,15 +305,28 @@ export function attach(canvas, face, getLevel, opts = {}) {
     geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     geo.setIndex(M.tris.flat());
     const mat = new THREE.ShaderMaterial({
-      uniforms: { map: { value: tex }, time: { value: 0 }, grain: { value: 0.022 } },
+      uniforms: { map: { value: tex }, time: { value: 0 }, grain: { value: 0.022 }, expo: { value: 1 }, vig: { value: 1 } },
       vertexShader: VERT, fragmentShader: FRAG, side: THREE.DoubleSide
     });
     scene.add(new THREE.Mesh(geo, mat));
-    // the photo itself, flat, behind the mesh: where two moving triangles part by a hair (a thin crack),
-    // the same photo shows through instead of a dark line
-    const back = new THREE.Mesh(new THREE.PlaneGeometry(M.W, M.H), mat);
+    // the layers behind it draw first and don't claim depth, so the main mesh always covers them
+    const mat2 = mat.clone();
+    mat2.uniforms = mat.uniforms;
+    mat2.depthWrite = false;
+    // behind it, the same moving points in MediaPipe's own face layout: where the main mesh leaves a hairline
+    // gap (a dropped sliver), the face shows through, moving with everything else
+    const geo2 = new THREE.BufferGeometry();
+    geo2.setAttribute('position', geo.attributes.position);
+    geo2.setAttribute('uv', geo.attributes.uv);
+    geo2.setIndex(FACE_TESS);
+    const under = new THREE.Mesh(geo2, mat2);
+    under.renderOrder = -1;
+    under.frustumCulled = false; // it shares the moving points, so its own bounds are never updated
+    scene.add(under);
+    // and the photo itself, flat, behind both, as the last resort
+    const back = new THREE.Mesh(new THREE.PlaneGeometry(M.W, M.H), mat2);
     back.position.set(M.W / 2, -M.H / 2, -3000);
-    back.renderOrder = -1;
+    back.renderOrder = -2;
     scene.add(back);
 
     // inside of the mouth: drawn on a small canvas each frame, shown on a quad over the lips
@@ -294,7 +336,7 @@ export function attach(canvas, face, getLevel, opts = {}) {
     mtex.colorSpace = THREE.SRGBColorSpace;
     const mgeo = new THREE.PlaneGeometry(1, 1);
     const mmat = new THREE.ShaderMaterial({
-      uniforms: { map: { value: mtex }, time: { value: 0 }, grain: { value: 0.022 } },
+      uniforms: { map: { value: mtex }, time: { value: 0 }, grain: { value: 0.022 }, expo: { value: 1 }, vig: { value: 0 } },
       vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthTest: false
     });
     const mquad = new THREE.Mesh(mgeo, mmat);
@@ -344,7 +386,8 @@ export function attach(canvas, face, getLevel, opts = {}) {
       const drop = M.faceH * 0.052 * Math.pow(Math.max(0, open), 1.1);
       const [mcx, mcy] = M.mouthC, mw = M.mouthW;
       // lips: spread for "ee", pulled in and pushed out for "oo", upper lip lifted off the teeth for "f"/"s"
-      const sx = 0.17 * wideS - 0.32 * roundS;
+      // and the corners draw in a little as the jaw drops, as real lips do
+      const sx = 0.17 * wideS - 0.32 * roundS - 0.05 * Math.min(1, open);
       for (let i = 0; i < M.N; i++) {
         let x = M.pts[i][0], y = M.pts[i][1];
         const jw = M.jawW[i];
@@ -516,6 +559,8 @@ export function attach(canvas, face, getLevel, opts = {}) {
 
       mat.uniforms.time.value = s;
       mmat.uniforms.time.value = s;
+      const expo = 1 + 0.012 * Math.sin(s * 0.37) + 0.007 * Math.sin(s * 1.13 + 1.7);
+      mat.uniforms.expo.value = expo; mmat.uniforms.expo.value = expo;
       renderer.render(scene, camera);
       schedule(frame);
     };
@@ -578,34 +623,50 @@ function drawMouth(ctx, c, M, cur, restGap) {
     ctx.save(); ctx.translate(0, C(14, 1) - R(14, 1)); ctx.beginPath(); ctx.rect(x0, rmid, w, h); ctx.clip();
     ctx.drawImage(M.img, 0, 0); ctx.restore();
   } else {
-    // upper teeth just under the lip, in shadow at the corners
+    // upper teeth just under the lip: ivory, darker toward the corners, with faint gaps between the front teeth
     const ty = Math.min(C(13, 1), C(82, 1), C(312, 1));
-    const th = Math.min(gap * 0.42, M.faceH * 0.03);
+    const th = Math.min(gap * 0.45, M.faceH * 0.032);
     const tg = ctx.createLinearGradient(C(78, 0), 0, C(308, 0), 0);
-    tg.addColorStop(0, 'rgba(120,105,95,0)'); tg.addColorStop(0.22, 'rgba(214,206,194,.92)');
-    tg.addColorStop(0.5, 'rgba(236,230,220,.96)'); tg.addColorStop(0.78, 'rgba(214,206,194,.92)'); tg.addColorStop(1, 'rgba(120,105,95,0)');
+    tg.addColorStop(0, 'rgba(95,80,72,0)'); tg.addColorStop(0.18, 'rgba(196,186,172,.9)'); tg.addColorStop(0.5, 'rgba(238,232,220,.97)');
+    tg.addColorStop(0.82, 'rgba(196,186,172,.9)'); tg.addColorStop(1, 'rgba(95,80,72,0)');
     ctx.fillStyle = tg;
-    ctx.fillRect(C(78, 0), ty - 1, mw, th + 1);
-    // a faint line between the front teeth and a soft shadow under the upper lip
-    ctx.fillStyle = 'rgba(90,70,60,.25)';
-    ctx.fillRect(midX - 0.25, ty, 0.5, th * 0.9);
-    const sh = ctx.createLinearGradient(0, ty - 1, 0, ty + th * 0.6);
-    sh.addColorStop(0, 'rgba(40,15,15,.55)'); sh.addColorStop(1, 'rgba(40,15,15,0)');
-    ctx.fillStyle = sh; ctx.fillRect(x0, ty - 1, w, th * 0.6);
-    // tongue at the bottom when the mouth is open wider
-    if (gap > M.faceH * 0.025) {
-      ctx.fillStyle = 'rgba(150,62,68,.6)';
-      ctx.beginPath();
-      ctx.ellipse(midX, C(14, 1) + gap * 0.05, mw * 0.3, gap * 0.32, 0, Math.PI, 0);
-      ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(midX, ty, mw * 0.46, th, 0, 0, Math.PI);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(110,90,80,.22)'; ctx.lineWidth = 0.35;
+    [-0.24, -0.12, 0, 0.12, 0.24].forEach((k) => { ctx.beginPath(); ctx.moveTo(midX + mw * k, ty); ctx.lineTo(midX + mw * k * 0.96, ty + th * (1 - Math.abs(k) * 1.6)); ctx.stroke(); });
+    // lower teeth: only the tips, behind the lower lip, when the mouth is open wider
+    if (gap > M.faceH * 0.03) {
+      const by = C(14, 1), bh = Math.min(gap * 0.16, M.faceH * 0.012);
+      ctx.fillStyle = 'rgba(205,196,182,.55)';
+      ctx.beginPath(); ctx.ellipse(midX, by, mw * 0.3, bh, 0, Math.PI, 0); ctx.fill();
     }
+    // the tongue, low in the mouth, lit from the front
+    if (gap > M.faceH * 0.02) {
+      const tgy = C(14, 1) - gap * 0.06;
+      const tng = ctx.createRadialGradient(midX, tgy - gap * 0.2, 0, midX, tgy, mw * 0.32);
+      tng.addColorStop(0, 'rgba(176,84,88,.75)'); tng.addColorStop(1, 'rgba(110,40,46,.55)');
+      ctx.fillStyle = tng;
+      ctx.beginPath(); ctx.ellipse(midX, tgy, mw * 0.3, gap * 0.34, 0, Math.PI, 0); ctx.fill();
+    }
+    // a soft shadow under the upper lip
+    const sh = ctx.createLinearGradient(0, ty - 1, 0, ty + th * 0.7);
+    sh.addColorStop(0, 'rgba(40,12,14,.6)'); sh.addColorStop(1, 'rgba(40,12,14,0)');
+    ctx.fillStyle = sh; ctx.fillRect(x0, ty - 1, w, th * 0.7);
   }
+  // the moist, darker inner edge of the lips, all round the opening
+  ctx.save();
+  path(C);
+  ctx.strokeStyle = 'rgba(92,28,32,.38)';
+  ctx.lineWidth = Math.max(0.8, gap * 0.12);
+  ctx.stroke();
+  ctx.restore();
   ctx.restore();
   // soften the edge where the cavity meets the lips
   ctx.save();
   path(C);
-  ctx.strokeStyle = 'rgba(60,20,22,.45)';
-  ctx.lineWidth = 0.8;
+  ctx.strokeStyle = 'rgba(60,20,22,.22)';
+  ctx.lineWidth = 0.6;
   ctx.stroke();
   ctx.restore();
 }

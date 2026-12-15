@@ -804,6 +804,17 @@
     });
   }
 
+  // A light voice made quietly next to the cloned one: in a meeting it speaks while the cloned voice is
+  // still loading (or if it fails), so zoope talks, and the avatar's mouth moves, instead of typing in the chat.
+  var backupBusy = false;
+  function backupLite() {
+    if (liteReady() || backupBusy || !voiceSample || !state.voice) return;
+    backupBusy = true;
+    lite().then(function (m) { return m.make(voiceSample.data, voiceSample.rate, state.voice, function () {}); })
+      .then(function (v) { if (!liteReady()) { state.liteVoice = v; save(); } })
+      .catch(function () {}).then(function () { backupBusy = false; });
+  }
+
   function buildNeural(quiet) {
     if (!voiceSample || neuralState === 'loading') return Promise.resolve(false);
     // phones: the light voice, which always fits (the neural model needs ~1 GB of memory)
@@ -829,6 +840,7 @@
       markBuilding(false);
       neuralState = 'ready';
       state.neuralReady = true;
+      setTimeout(backupLite, 2000);
       state.voiceMode = 'neural'; $('voiceMode').value = 'neural';
       save();
       $('neuralProgress').classList.add('hidden');
@@ -1238,7 +1250,7 @@
     document.querySelector('.ext-steps').classList.add('hidden');
   });
   // which version of zoope this is, so an outdated copy of the site is easy to spot
-  var BUILD = '2026-12-14 · AI v18';
+  var BUILD = '2026-12-15 · AI v19';
   $('buildTag').textContent = BUILD;
   ZoopeBrain.onStatus(function (st) {
     if (st.state === 'ready' && room) ZoopeBrain.warm(aiPersona(room));
@@ -1395,6 +1407,11 @@
           if (!neuralOk) {
             show(' (chat)');
             timing(r, tText, null, 'chat (no voice made)');
+            if (!r.noVoiceShown) {
+              r.noVoiceShown = true;
+              sys(neuralState === 'loading' ? 'Your voice is still loading, so zoope answered in the chat for now (the avatar\'s mouth moves only when it speaks).'
+                : 'zoope has no voice yet, so it answers in the chat and the avatar\'s mouth doesn\'t move. Make your voice on the Face & voice page.');
+            }
             return r.session.chat(text);
           }
           show();
@@ -2191,6 +2208,7 @@
     neuralState = 'error';
     renderVoice('Making your voice closed this tab last time (the computer ran out of memory). Close other tabs and press Make my voice to try again.');
   } else if (voiceSample && state.neuralReady && !IS_PHONE) buildNeural(true);
+  if (voiceSample && state.neuralReady && !IS_PHONE) setTimeout(backupLite, 4000);
   renderOnboarding();
   go(routeFromHash(), true);
 })();

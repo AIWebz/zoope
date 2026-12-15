@@ -28,6 +28,7 @@
     else if (d.type === 'canvas') toPage('reply', await avatarCanvas(), d.id);
     else if (d.type === 'signal') send({ type: 'signal', data: d.data });
     else if (d.type === 'log') send({ type: 'log', text: String(d.data) });
+    else if (d.type === 'tick') ticks.forEach((fn) => fn()); // draw the avatar (also in a background tab)
     else if (d.type === 'lag') LAG += (Math.max(0, Math.min(1000, Number(d.data) || 0)) - LAG) * 0.6; // smoothed, so the lips never jump
   });
 
@@ -35,6 +36,7 @@
   // ms the voice reaches this tab after zoope's tab plays it (the WebRTC link), minus the lips'
   // natural lead; page.js measures the link and keeps this up to date
   let LAG = 40;
+  const ticks = [];
   let envelopes = [];
   const REST = { open: 0, wide: 0, round: 0, teeth: 0 };
   // the face beyond the mouth: { think } while zoope's AI writes a reply; listening while others talk
@@ -104,9 +106,13 @@
       ctx.fillStyle = '#fff'; ctx.textBaseline = 'middle';
       ctx.fillText(text, 24 + pad, out.height - 24 - 20);
     };
-    // a timer, not animation frames: this tab may be in the background, and the stream must keep flowing
-    setInterval(draw, 1000 / 30);
-    draw();
+    // a timer, not animation frames: this tab may be in the background, and the stream must keep flowing;
+    // there the timer is slowed, so the voice's clock (ticks) draws too: first the avatar, then this copy
+    let drawnAt = 0;
+    const paint = () => { drawnAt = performance.now(); draw(); };
+    setInterval(() => { if (performance.now() - drawnAt > 28) paint(); }, 1000 / 30);
+    ticks.push(() => { if (src.__zoopeTick) src.__zoopeTick(); if (performance.now() - drawnAt > 28) paint(); });
+    paint();
     return out;
   }
   // no scanned face: the user's initial, still producing frames so the stream stays alive
